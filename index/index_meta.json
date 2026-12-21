@@ -1,0 +1,24 @@
+{
+  "collection": "medvault_v2",
+  "embed_model": "BAAI/bge-small-en-v1.5",
+  "n_chunks": 1800,
+  "n_docs": 1500,
+  "n_patients": 300,
+  "embed_seconds": 2.1,
+  "index_seconds": 2.8,
+  "hnsw": {
+    "space": "cosine",
+    "M": 32,
+    "construction_ef": 128,
+    "search_ef": 128
+  },
+  "pii_redacted_at_ingest": true,
+  "pii_redaction_counts": {
+    "header": 1800
+  },
+  "index_pii_scan": {
+    "ok": true,
+    "total_hits": 0,
+    "n_texts": 1800
+  }
+}

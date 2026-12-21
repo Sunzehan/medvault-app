@@ -1,0 +1,126 @@
+# MedVault — Privacy-First Local Clinical Knowledge Assistant
+
+**Team:** Light of sun · **Track:** Healthcare & Life Sciences  
+**Competition:** Privacy-First Agentic AI — ISODS World Championship 2026  
+**Release:** v2.8.1 · **Public repository:** https://github.com/Sunzehan/medvault-app  
+**Canonical source:** this `submission/` directory
+
+MedVault lets a care team ask questions over clinical notes and inspect the evidence, while the notes and the model stay inside the institution. Every query is scoped to the caller's patients inside the vector-store query itself, identifiers are removed before indexing, chart reads and exports leave an auditable trail, and a hash-chained audit log can be verified offline.
+
+It is a working local product, not a slide deck: a FastAPI service, a self-contained web UI with seven workspaces, an agent layer with seven guarded tools, a synthetic 300-patient corpus, a pre-built de-identified ChromaDB index, deterministic tests, saved evaluation artifacts, and a Yankee AI Knowledge Library adapter.
+
+![MedVault architecture](assets/architecture.png)
+
+## What it does
+
+- **Role-scoped retrieval by construction.** Authorization is a ChromaDB `where: patient_id in scope` pre-filter; out-of-scope records are not candidates for retrieval, citation or generation. Six care teams each own 50 patients.
+- **De-identification before indexing.** Identifier headers and known direct identifiers are stripped before embedding, and a fail-closed residual PII scan blocks a bad index build. The shipped 1,800-chunk index scans at 0 residual hits against the synthetic registry and regex rules.
+- **Grounded, inspectable answers.** Deterministic tools cover charts, medications, timelines, comparisons, cohort filters, handoffs and consult sharing without calling an LLM; LLM answers are shown with citations, retrieved evidence, guard diagnostics and a step trace.
+- **Clinical workflow around the answer.** Live note/FHIR ingestion with dry-run preview, retraction, consent holds (including timed auto-expiry), consent-aware consult grants, de-identified FHIR R4 export/import, patient access ledgers and an audit insights monitor.
+- **Audit that sees reads as well as questions.** Questions, agent runs, ingests, exports, consult access and — since v2.8.1 — patient-chart and live-note inventory reads all write metadata-only records to a hash-chained JSONL log.
+- **Yankee AI adapter.** `POST /search` follows Yankee's bare-array Knowledge Library contract with a Bearer key bound to a MedVault role; a Chroma collection archive and 300-row golden set are shipped in `experiments/`.
+
+## Judge walkthrough
+
+```bash
+# 1) deterministic tests — no GPU, no model download (≈5 s)
+python -m pytest tests -q                         # 113 passed
+
+# 2) prove the shipped index has no residual synthetic identifiers
+python -m medvault verify-index --data data_v2 --index index
+
+# 3) real-index endpoint smoke (169 checks; uses a scratch copy of index/)
+PYTHONPATH=. python scripts/smoke_v281.py         # SMOKE_V281_PASS
+
+# 4) start the API + seven-workspace UI with role and operator auth enabled
+MEDVAULT_ROLE_KEYS='{"demo-a":"team_a","demo-b":"team_b"}' \
+MEDVAULT_OPERATOR_KEYS='{"demo-op":"auditor"}' \
+python -m medvault serve --llm-url "" --host 127.0.0.1 --port 8765
+# open http://127.0.0.1:8765/
+```
+
+Suggested live sequence for a reviewer:
+
+1. **Chat** — ask for patient `p0022` as `team_a` (in scope); ask about `p0050` (out of scope) and see the pre-retrieval refusal with no retrieved chunks.
+2. **Patient workbench** — open an in-scope patient; show structured fields, timeline, source chunks, and the returned `audit_id`.
+3. **Live notes & consent hold** — preview a note (dry run), add it, check the chart, then place a hold on the patient and watch AI paths close until release.
+4. **Consult bridge** — issue a time-limited, field-limited grant for one patient to `team_b`, redeem it as `team_b`, revoke it.
+5. **Cohort studio / Retrieval lab** — filter the authorized cohort and compare dense, hybrid and BM25 over the same scoped pool.
+6. **Privacy & audit** — verify the hash chain; as `demo-op`, open the patient access ledger and confirm `chart_view` / `notes_view` records appear alongside questions, ingests and exports.
+
+The local UI defaults to a key-less demo mode **only when no key maps are configured** and binds to `127.0.0.1`. Once either `MEDVAULT_ROLE_KEYS` or `MEDVAULT_OPERATOR_KEYS` is set, role endpoints fail closed without a valid role key; operator keys unlock audit/privacy views but never clinical endpoints.
+
+## v2.8.1 changes
+
+- **Audited chart and inventory reads.** `GET /patients/{id}/chart` and `GET /patients/{id}/notes` now write metadata-only audit records (`chart_view`, `notes_view`) with the patient id, returned chunk references, guard counts and latency; responses include `audit_id`, and the operator patient access ledger now includes these reads.
+- **Thread-safe local generation.** `LocalHFLLM` lazy loading and generation are serialized with an inference lock, so concurrent API calls cannot double-load the model or call the same HF model concurrently.
+- **Crash-tolerant audit reading, fail-closed appends.** A truncated/malformed audit line is reported as an `audit_line_malformed` violation instead of crashing status/audit endpoints; appending to a corrupt tail raises `AuditLogError` instead of silently restarting the chain from genesis. A valid record lacking a trailing newline is safely separated before the next append.
+- **CSP and browser hardening headers.** Responses now include a Content-Security-Policy (self-only script/style/connections, offline-safe), `Cross-Origin-Resource-Policy` and a `Permissions-Policy`.
+- **Reproducible smoke in the bundle.** `scripts/smoke_v281.py` ships with the submission and derives its base path from the repository root.
+
+## Verification snapshot
+
+| Check | Result |
+|---|---|
+| `pytest tests -q` (A100, v2.8.1) | **113 passed** (no GPU or model) |
+| Real-index smoke `scripts/smoke_v281.py` | **169 / 169**, `SMOKE_V281_PASS` |
+| Index privacy scan | 1,800 chunks, **0 hits**, `ok=true` |
+| Audit chain (v2.8.1 live smoke) | 41 records, hash chain valid, **0 violations** |
+| Role/operator auth | Operator-only deployment returns 403 for role endpoints; role keys are isolated to own scope |
+| Clean-copy verification (fresh unzip of `MedVault_submission_v2.8.1.zip`, A100) | **78 files**; `run_tests.sh` → **113 passed**; `verify-index` → `ok=true, total_hits=0`; shipped audit log → `n=8, 0 violations`; `run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` → `LIVE_SMOKE_PASS`; real-index smoke → **169/169**, `SMOKE_V281_PASS` |
+| v2.8.1 additions | Chart/notes read audit + access-ledger visibility; CSP headers; malformed audit line handling; LLM lock unit test |
+
+Saved evidence and older release verification history remain in `experiments/`, [docs/security-evaluation.md](docs/security-evaluation.md) and [CHANGELOG.md](CHANGELOG.md).
+
+## Repository map
+
+| Path | Contents |
+|---|---|
+| `medvault/` | Application package: scoped ChromaDB index, de-identification, runtime extraction, guards, RAG/agent pipeline, consults, consent holds, FHIR mapping, audit, FastAPI server and single-file UI |
+| `tests/` | Deterministic unit and API tests |
+| `scripts/` | Setup, index build, test/smoke/demo/benchmark wrappers, `smoke_v281.py`, Yankee Knowledge Library smoke |
+| `data_v2/` | Synthetic corpus: 300 patients, 1,500 notes (1,800 chunks), registry and QA ground truth |
+| `index/` | Pre-built, de-identified ChromaDB collection `medvault_v2` |
+| `roles.json` | Six care teams × 50 patients |
+| `experiments/` | Saved selftest, benchmark, PII scan, audit samples, Yankee collection/golden-set exports |
+| `docs/` | Architecture, security evaluation, vector-DB study, Yankee integration notes, video script |
+| `writeup/` | Competition writeup (`kaggle-writeup.md`) |
+| `CHANGELOG.md` | Historical release notes and detailed verification log |
+| `MedVault_Demo.mp4` | **Legacy v1.7 recording**; kept only in the archive until the final v2.8.1 walkthrough replaces it (not part of the clean public repository) |
+
+## Run and test
+
+Requirements: Python 3.11+; GPU optional for deterministic features (CPU embeddings work, slower). Runtime dependencies are in `requirements.txt`; the local LLM path requires a cached HuggingFace model or an OpenAI-compatible endpoint via `--llm-url`. With no model available, `/ask` and `/agent` fall back to a labeled extractive answer from the same authorized hits.
+
+```bash
+python -m pytest tests -q
+python -m medvault verify-index --data data_v2 --index index
+python -m medvault verify-audit --log logs/yankee_demo_audit.jsonl
+PYTHON=/path/to/venv/bin/python scripts/run_tests.sh --live    # optional live HTTP smoke
+```
+
+Key environment variables: `MEDVAULT_ROLE_KEYS`, `MEDVAULT_OPERATOR_KEYS`, `MEDVAULT_KNOWLEDGE_KEYS`, `MEDVAULT_CONSENT_FILE`, `MEDVAULT_CONSULT_FILE`, `MEDVAULT_CORS_ORIGINS`, `MEDVAULT_MAX_BODY_BYTES`, `MEDVAULT_AUDIT_REDACT_TEXT=1`.
+
+## Boundaries and honest claims
+
+MedVault is a research/competition prototype evaluated on a **synthetic** 300-patient corpus. It is not a validated clinical decision-support device, and its results should not be read as real-world clinical accuracy.
+
+- **De-identification is rule + registry based** (headers, known direct identifiers, labeled fields, and common English/Chinese patterns). It is not a formal HIPAA expert determination; unlabeled names, rare-disease combinations, dates and free-text quasi-identifiers can remain.
+- **Answer guard findings are diagnostics, not a proof of truth.** Unknown citations and unsupported numeric values are surfaced; the system does not perform claim-level entailment checking.
+- **Identity and transport.** Access is governed by static bearer keys shared at team/operator level, not per-clinician identities; the local demo server does not provide TLS, encryption at rest or production rate limiting. Deploy behind a hardened gateway with TLS and per-user identity for real use.
+- **Audit and consent controls are application-layer.** The hash chain detects ordinary edits/reordering but cannot prevent a full rewrite without an externally pinned head; a hold pauses AI processing while retraction remains possible; enforcement assumes the application and index files are not directly tampered with.
+- **FHIR support is a bounded read-only mapping**, not a FHIR server; consult grants are bearer-style scoped access, not legal consent or emergency access.
+- **Yankee AI desktop integration** was verified against Yankee desktop v1.0.2 with the synthetic corpus; details, including the evaluator collection-id workaround used for the Developer Evaluation numbers, are in [docs/yankee-integration.md](docs/yankee-integration.md). This is a MedVault boundary demonstration, not a claim about third-party vulnerabilities or model behaviour.
+
+## Documentation
+
+- [docs/architecture.md](docs/architecture.md) — modules, request flow and endpoint reference
+- [docs/security-evaluation.md](docs/security-evaluation.md) — guard layers, saved test results and explicit non-claims
+- [docs/yankee-integration.md](docs/yankee-integration.md) — Knowledge Library adapter and desktop integration record
+- [docs/vector-db-optimization.md](docs/vector-db-optimization.md) — retrieval benchmark and ChromaDB design
+- [writeup/kaggle-writeup.md](writeup/kaggle-writeup.md) — competition writeup
+- [CHANGELOG.md](CHANGELOG.md) — historical release notes and verification log
+
+## License
+
+MIT for code; synthetic data and documentation are provided for evaluation and reproduction.

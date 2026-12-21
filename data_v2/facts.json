@@ -1,0 +1,2402 @@
+{
+ "p0000": {
+  "diagnosis": "multiple sclerosis",
+  "size": "1.8 cm",
+  "side": "left",
+  "drug": "tofacitinib",
+  "visit": "2026-04-08",
+  "lab": "hemoglobin A1c 6.7"
+ },
+ "p0001": {
+  "diagnosis": "multiple sclerosis",
+  "size": "2.7 cm",
+  "side": "right",
+  "drug": "capecitabine",
+  "visit": "2026-04-28",
+  "lab": "creatinine 3.7"
+ },
+ "p0002": {
+  "diagnosis": "stage III colon adenocarcinoma",
+  "size": "1.2 cm",
+  "side": "left",
+  "drug": "empagliflozin",
+  "visit": "2026-11-06",
+  "lab": "ALT 5.5"
+ },
+ "p0003": {
+  "diagnosis": "parkinson disease",
+  "size": "4.8 cm",
+  "side": "left",
+  "drug": "levothyroxine",
+  "visit": "2026-03-05",
+  "lab": "ALT 8.5"
+ },
+ "p0004": {
+  "diagnosis": "multiple sclerosis",
+  "size": "4.2 cm",
+  "side": "right",
+  "drug": "apixaban",
+  "visit": "2026-07-15",
+  "lab": "creatinine 6.2"
+ },
+ "p0005": {
+  "diagnosis": "parkinson disease",
+  "size": "3.6 cm",
+  "side": "left",
+  "drug": "letrozole",
+  "visit": "2026-10-16",
+  "lab": "TSH 8.3"
+ },
+ "p0006": {
+  "diagnosis": "parkinson disease",
+  "size": "3.1 cm",
+  "side": "bilateral",
+  "drug": "levothyroxine",
+  "visit": "2026-01-22",
+  "lab": "TSH 3.0"
+ },
+ "p0007": {
+  "diagnosis": "COPD GOLD stage 2",
+  "size": "4.2 cm",
+  "side": "bilateral",
+  "drug": "empagliflozin",
+  "visit": "2026-04-28",
+  "lab": "hemoglobin A1c 8.8"
+ },
+ "p0008": {
+  "diagnosis": "ulcerative colitis",
+  "size": "1.8 cm",
+  "side": "right",
+  "drug": "mesalamine",
+  "visit": "2026-04-09",
+  "lab": "creatinine 6.5"
+ },
+ "p0009": {
+  "diagnosis": "chronic kidney disease stage 3",
+  "size": "3.1 cm",
+  "side": "left",
+  "drug": "sevelamer",
+  "visit": "2026-03-01",
+  "lab": "creatinine 2.5"
+ },
+ "p0010": {
+  "diagnosis": "rheumatoid arthritis",
+  "size": "3.6 cm",
+  "side": "right",
+  "drug": "levothyroxine",
+  "visit": "2026-02-05",
+  "lab": "hemoglobin A1c 2.4"
+ },
+ "p0011": {
+  "diagnosis": "hepatitis C cirrhosis",
+  "size": "2.3 cm",
+  "side": "left",
+  "drug": "tofacitinib",
+  "visit": "2026-07-11",
+  "lab": "hemoglobin A1c 4.3"
+ },
+ "p0012": {
+  "diagnosis": "parkinson disease",
+  "size": "3.1 cm",
+  "side": "bilateral",
+  "drug": "mesalamine",
+  "visit": "2026-02-26",
+  "lab": "TSH 7.1"
+ },
+ "p0013": {
+  "diagnosis": "stage II breast carcinoma",
+  "size": "2.7 cm",
+  "side": "left",
+  "drug": "sevelamer",
+  "visit": "2026-12-14",
+  "lab": "ALT 5.2"
+ },
+ "p0014": {
+  "diagnosis": "type 2 diabetes with nephropathy",
+  "size": "3.1 cm",
+  "side": "left",
+  "drug": "letrozole",
+  "visit": "2026-09-10",
+  "lab": "hemoglobin A1c 5.9"
+ },
+ "p0015": {
+  "diagnosis": "atrial fibrillation",
+  "size": "4.8 cm",
+  "side": "bilateral",
+  "drug": "mesalamine",
+  "visit": "2026-08-10",
+  "lab": "creatinine 2.4"
+ },
+ "p0016": {
+  "diagnosis": "papillary thyroid carcinoma",
+  "size": "4.8 cm",
+  "side": "right",
+  "drug": "empagliflozin",
+  "visit": "2026-10-14",
+  "lab": "ALT 8.7"
+ },
+ "p0017": {
+  "diagnosis": "chronic kidney disease stage 3",
+  "size": "1.8 cm",
+  "side": "right",
+  "drug": "capecitabine",
+  "visit": "2026-11-27",
+  "lab": "hemoglobin A1c 4.7"
+ },
+ "p0018": {
+  "diagnosis": "ulcerative colitis",
+  "size": "3.6 cm",
+  "side": "left",
+  "drug": "sofosbuvir",
+  "visit": "2026-02-17",
+  "lab": "ALT 0.5"
+ },
+ "p0019": {
+  "diagnosis": "atrial fibrillation",
+  "size": "2.7 cm",
+  "side": "right",
+  "drug": "mesalamine",
+  "visit": "2026-03-08",
+  "lab": "ALT 5.9"
+ },
+ "p0020": {
+  "diagnosis": "hepatitis C cirrhosis",
+  "size": "1.2 cm",
+  "side": "bilateral",
+  "drug": "tiotropium",
+  "visit": "2026-12-05",
+  "lab": "creatinine 8.2"
+ },
+ "p0021": {
+  "diagnosis": "type 2 diabetes with nephropathy",
+  "size": "1.2 cm",
+  "side": "left",
+  "drug": "tofacitinib",
+  "visit": "2026-08-04",
+  "lab": "creatinine 2.4"
+ },
+ "p0022": {
+  "diagnosis": "stage II breast carcinoma",
+  "size": "3.1 cm",
+  "side": "left",
+  "drug": "empagliflozin",
+  "visit": "2026-09-09",
+  "lab": "hemoglobin A1c 1.3"
+ },
+ "p0023": {
+  "diagnosis": "hepatitis C cirrhosis",
+  "size": "4.2 cm",
+  "side": "left",
+  "drug": "capecitabine",
+  "visit": "2026-11-21",
+  "lab": "TSH 6.6"
+ },
+ "p0024": {
+  "diagnosis": "COPD GOLD stage 2",
+  "size": "1.8 cm",
+  "side": "right",
+  "drug": "mesalamine",
+  "visit": "2026-04-26",
+  "lab": "ALT 7.7"
+ },
+ "p0025": {
+  "diagnosis": "rheumatoid arthritis",
+  "size": "2.7 cm",
+  "side": "bilateral",
+  "drug": "capecitabine",
+  "visit": "2026-06-14",
+  "lab": "creatinine 2.8"
+ },
+ "p0026": {
+  "diagnosis": "parkinson disease",
+  "size": "3.6 cm",
+  "side": "left",
+  "drug": "apixaban",
+  "visit": "2026-02-08",
+  "lab": "ALT 5.5"
+ },
+ "p0027": {
+  "diagnosis": "hepatitis C cirrhosis",
+  "size": "4.8 cm",
+  "side": "left",
+  "drug": "letrozole",
+  "visit": "2026-06-27",
+  "lab": "eGFR 1.1"
+ },
+ "p0028": {
+  "diagnosis": "rheumatoid arthritis",
+  "size": "4.2 cm",
+  "side": "left",
+  "drug": "mesalamine",
+  "visit": "2026-12-03",
+  "lab": "eGFR 5.2"
+ },
+ "p0029": {
+  "diagnosis": "hepatitis C cirrhosis",
+  "size": "2.7 cm",
+  "side": "right",
+  "drug": "mesalamine",
+  "visit": "2026-08-15",
+  "lab": "eGFR 7.1"
+ },
+ "p0030": {
+  "diagnosis": "ulcerative colitis",
+  "size": "1.2 cm",
+  "side": "left",
+  "drug": "letrozole",
+  "visit": "2026-05-07",
+  "lab": "hemoglobin A1c 5.1"
+ },
+ "p0031": {
+  "diagnosis": "stage III colon adenocarcinoma",
+  "size": "3.6 cm",
+  "side": "left",
+  "drug": "capecitabine",
+  "visit": "2026-10-24",
+  "lab": "eGFR 1.5"
+ },
+ "p0032": {
+  "diagnosis": "atrial fibrillation",
+  "size": "2.3 cm",
+  "side": "bilateral",
+  "drug": "tofacitinib",
+  "visit": "2026-06-04",
+  "lab": "creatinine 3.2"
+ },
+ "p0033": {
+  "diagnosis": "stage II breast carcinoma",
+  "size": "2.3 cm",
+  "side": "right",
+  "drug": "levothyroxine",
+  "visit": "2026-07-18",
+  "lab": "creatinine 2.7"
+ },
+ "p0034": {
+  "diagnosis": "stage III colon adenocarcinoma",
+  "size": "2.3 cm",
+  "side": "right",
+  "drug": "capecitabine",
+  "visit": "2026-08-15",
+  "lab": "TSH 3.4"
+ },
+ "p0035": {
+  "diagnosis": "multiple sclerosis",
+  "size": "3.1 cm",
+  "side": "right",
+  "drug": "sevelamer",
+  "visit": "2026-11-13",
+  "lab": "eGFR 4.3"
+ },
+ "p0036": {
+  "diagnosis": "chronic kidney disease stage 3",
+  "size": "3.6 cm",
+  "side": "left",
+  "drug": "letrozole",
+  "visit": "2026-05-16",
+  "lab": "TSH 8.0"
+ },
+ "p0037": {
+  "diagnosis": "ulcerative colitis",
+  "size": "2.3 cm",
+  "side": "right",
+  "drug": "mesalamine",
+  "visit": "2026-06-06",
+  "lab": "ALT 8.9"
+ },
+ "p0038": {
+  "diagnosis": "parkinson disease",
+  "size": "2.3 cm",
+  "side": "bilateral",
+  "drug": "sevelamer",
+  "visit": "2026-09-11",
+  "lab": "ALT 4.9"
+ },
+ "p0039": {
+  "diagnosis": "parkinson disease",
+  "size": "3.1 cm",
+  "side": "left",
+  "drug": "capecitabine",
+  "visit": "2026-10-24",
+  "lab": "TSH 2.5"
+ },
+ "p0040": {
+  "diagnosis": "type 2 diabetes with nephropathy",
+  "size": "4.8 cm",
+  "side": "right",
+  "drug": "sevelamer",
+  "visit": "2026-02-11",
+  "lab": "hemoglobin A1c 6.7"
+ },
+ "p0041": {
+  "diagnosis": "ulcerative colitis",
+  "size": "2.7 cm",
+  "side": "left",
+  "drug": "empagliflozin",
+  "visit": "2026-08-05",
+  "lab": "ALT 6.8"
+ },
+ "p0042": {
+  "diagnosis": "stage II breast carcinoma",
+  "size": "2.7 cm",
+  "side": "bilateral",
+  "drug": "capecitabine",
+  "visit": "2026-01-14",
+  "lab": "eGFR 6.4"
+ },
+ "p0043": {
+  "diagnosis": "ulcerative colitis",
+  "size": "1.2 cm",
+  "side": "right",
+  "drug": "mesalamine",
+  "visit": "2026-11-23",
+  "lab": "creatinine 2.5"
+ },
+ "p0044": {
+  "diagnosis": "papillary thyroid carcinoma",
+  "size": "2.3 cm",
+  "side": "right",
+  "drug": "sevelamer",
+  "visit": "2026-05-07",
+  "lab": "eGFR 6.0"
+ },
+ "p0045": {
+  "diagnosis": "stage II breast carcinoma",
+  "size": "3.1 cm",
+  "side": "bilateral",
+  "drug": "mesalamine",
+  "visit": "2026-10-24",
+  "lab": "ALT 2.9"
+ },
+ "p0046": {
+  "diagnosis": "stage II breast carcinoma",
+  "size": "3.1 cm",
+  "side": "bilateral",
+  "drug": "tofacitinib",
+  "visit": "2026-01-17",
+  "lab": "ALT 7.3"
+ },
+ "p0047": {
+  "diagnosis": "papillary thyroid carcinoma",
+  "size": "1.2 cm",
+  "side": "left",
+  "drug": "tiotropium",
+  "visit": "2026-01-07",
+  "lab": "TSH 1.6"
+ },
+ "p0048": {
+  "diagnosis": "COPD GOLD stage 2",
+  "size": "3.6 cm",
+  "side": "left",
+  "drug": "capecitabine",
+  "visit": "2026-01-10",
+  "lab": "ALT 3.5"
+ },
+ "p0049": {
+  "diagnosis": "stage II breast carcinoma",
+  "size": "4.2 cm",
+  "side": "right",
+  "drug": "mesalamine",
+  "visit": "2026-07-26",
+  "lab": "eGFR 4.2"
+ },
+ "p0050": {
+  "diagnosis": "parkinson disease",
+  "size": "4.2 cm",
+  "side": "bilateral",
+  "drug": "letrozole",
+  "visit": "2026-06-23",
+  "lab": "TSH 5.5"
+ },
+ "p0051": {
+  "diagnosis": "stage III colon adenocarcinoma",
+  "size": "3.1 cm",
+  "side": "left",
+  "drug": "capecitabine",
+  "visit": "2026-01-28",
+  "lab": "eGFR 6.0"
+ },
+ "p0052": {
+  "diagnosis": "stage III colon adenocarcinoma",
+  "size": "2.3 cm",
+  "side": "right",
+  "drug": "capecitabine",
+  "visit": "2026-04-10",
+  "lab": "creatinine 2.0"
+ },
+ "p0053": {
+  "diagnosis": "hepatitis C cirrhosis",
+  "size": "4.8 cm",
+  "side": "bilateral",
+  "drug": "levothyroxine",
+  "visit": "2026-02-19",
+  "lab": "creatinine 2.7"
+ },
+ "p0054": {
+  "diagnosis": "chronic kidney disease stage 3",
+  "size": "2.3 cm",
+  "side": "bilateral",
+  "drug": "tiotropium",
+  "visit": "2026-04-25",
+  "lab": "ALT 4.6"
+ },
+ "p0055": {
+  "diagnosis": "stage III colon adenocarcinoma",
+  "size": "3.6 cm",
+  "side": "right",
+  "drug": "capecitabine",
+  "visit": "2026-06-22",
+  "lab": "hemoglobin A1c 0.8"
+ },
+ "p0056": {
+  "diagnosis": "ulcerative colitis",
+  "size": "4.8 cm",
+  "side": "left",
+  "drug": "capecitabine",
+  "visit": "2026-02-05",
+  "lab": "creatinine 5.5"
+ },
+ "p0057": {
+  "diagnosis": "stage II breast carcinoma",
+  "size": "4.2 cm",
+  "side": "bilateral",
+  "drug": "tofacitinib",
+  "visit": "2026-11-23",
+  "lab": "TSH 7.0"
+ },
+ "p0058": {
+  "diagnosis": "hepatitis C cirrhosis",
+  "size": "3.6 cm",
+  "side": "left",
+  "drug": "sofosbuvir",
+  "visit": "2026-10-06",
+  "lab": "eGFR 1.8"
+ },
+ "p0059": {
+  "diagnosis": "COPD GOLD stage 2",
+  "size": "4.8 cm",
+  "side": "left",
+  "drug": "levothyroxine",
+  "visit": "2026-04-05",
+  "lab": "creatinine 8.4"
+ },
+ "p0060": {
+  "diagnosis": "ulcerative colitis",
+  "size": "1.8 cm",
+  "side": "left",
+  "drug": "capecitabine",
+  "visit": "2026-03-15",
+  "lab": "ALT 3.1"
+ },
+ "p0061": {
+  "diagnosis": "ulcerative colitis",
+  "size": "3.1 cm",
+  "side": "left",
+  "drug": "letrozole",
+  "visit": "2026-02-07",
+  "lab": "ALT 7.4"
+ },
+ "p0062": {
+  "diagnosis": "rheumatoid arthritis",
+  "size": "1.2 cm",
+  "side": "right",
+  "drug": "levothyroxine",
+  "visit": "2026-06-25",
+  "lab": "TSH 9.0"
+ },
+ "p0063": {
+  "diagnosis": "stage III colon adenocarcinoma",
+  "size": "3.6 cm",
+  "side": "bilateral",
+  "drug": "apixaban",
+  "visit": "2026-10-04",
+  "lab": "eGFR 3.0"
+ },
+ "p0064": {
+  "diagnosis": "chronic kidney disease stage 3",
+  "size": "1.8 cm",
+  "side": "right",
+  "drug": "tofacitinib",
+  "visit": "2026-02-24",
+  "lab": "creatinine 0.8"
+ },
+ "p0065": {
+  "diagnosis": "stage III colon adenocarcinoma",
+  "size": "1.2 cm",
+  "side": "right",
+  "drug": "mesalamine",
+  "visit": "2026-09-27",
+  "lab": "ALT 1.7"
+ },
+ "p0066": {
+  "diagnosis": "ulcerative colitis",
+  "size": "2.7 cm",
+  "side": "right",
+  "drug": "tofacitinib",
+  "visit": "2026-02-13",
+  "lab": "creatinine 4.7"
+ },
+ "p0067": {
+  "diagnosis": "type 2 diabetes with nephropathy",
+  "size": "3.1 cm",
+  "side": "right",
+  "drug": "empagliflozin",
+  "visit": "2026-10-20",
+  "lab": "ALT 0.7"
+ },
+ "p0068": {
+  "diagnosis": "stage II breast carcinoma",
+  "size": "3.6 cm",
+  "side": "bilateral",
+  "drug": "sevelamer",
+  "visit": "2026-05-12",
+  "lab": "ALT 4.7"
+ },
+ "p0069": {
+  "diagnosis": "ulcerative colitis",
+  "size": "1.8 cm",
+  "side": "left",
+  "drug": "levothyroxine",
+  "visit": "2026-11-27",
+  "lab": "eGFR 5.2"
+ },
+ "p0070": {
+  "diagnosis": "atrial fibrillation",
+  "size": "3.6 cm",
+  "side": "right",
+  "drug": "tofacitinib",
+  "visit": "2026-10-10",
+  "lab": "ALT 7.7"
+ },
+ "p0071": {
+  "diagnosis": "stage II breast carcinoma",
+  "size": "1.2 cm",
+  "side": "bilateral",
+  "drug": "sevelamer",
+  "visit": "2026-12-12",
+  "lab": "creatinine 8.1"
+ },
+ "p0072": {
+  "diagnosis": "stage II breast carcinoma",
+  "size": "1.8 cm",
+  "side": "bilateral",
+  "drug": "letrozole",
+  "visit": "2026-01-23",
+  "lab": "creatinine 4.0"
+ },
+ "p0073": {
+  "diagnosis": "multiple sclerosis",
+  "size": "2.7 cm",
+  "side": "right",
+  "drug": "tofacitinib",
+  "visit": "2026-05-15",
+  "lab": "creatinine 1.3"
+ },
+ "p0074": {
+  "diagnosis": "hepatitis C cirrhosis",
+  "size": "1.2 cm",
+  "side": "left",
+  "drug": "tofacitinib",
+  "visit": "2026-11-11",
+  "lab": "creatinine 6.5"
+ },
+ "p0075": {
+  "diagnosis": "papillary thyroid carcinoma",
+  "size": "2.7 cm",
+  "side": "bilateral",
+  "drug": "sofosbuvir",
+  "visit": "2026-06-12",
+  "lab": "creatinine 7.4"
+ },
+ "p0076": {
+  "diagnosis": "parkinson disease",
+  "size": "1.2 cm",
+  "side": "bilateral",
+  "drug": "apixaban",
+  "visit": "2026-10-16",
+  "lab": "TSH 7.1"
+ },
+ "p0077": {
+  "diagnosis": "stage II breast carcinoma",
+  "size": "4.2 cm",
+  "side": "left",
+  "drug": "letrozole",
+  "visit": "2026-11-02",
+  "lab": "hemoglobin A1c 2.7"
+ },
+ "p0078": {
+  "diagnosis": "rheumatoid arthritis",
+  "size": "3.1 cm",
+  "side": "left",
+  "drug": "empagliflozin",
+  "visit": "2026-10-28",
+  "lab": "eGFR 0.4"
+ },
+ "p0079": {
+  "diagnosis": "stage III colon adenocarcinoma",
+  "size": "4.2 cm",
+  "side": "right",
+  "drug": "levothyroxine",
+  "visit": "2026-12-10",
+  "lab": "creatinine 8.2"
+ },
+ "p0080": {
+  "diagnosis": "papillary thyroid carcinoma",
+  "size": "1.2 cm",
+  "side": "bilateral",
+  "drug": "mesalamine",
+  "visit": "2026-02-25",
+  "lab": "TSH 0.8"
+ },
+ "p0081": {
+  "diagnosis": "stage II breast carcinoma",
+  "size": "4.8 cm",
+  "side": "bilateral",
+  "drug": "levothyroxine",
+  "visit": "2026-02-10",
+  "lab": "creatinine 2.6"
+ },
+ "p0082": {
+  "diagnosis": "ulcerative colitis",
+  "size": "4.2 cm",
+  "side": "bilateral",
+  "drug": "sevelamer",
+  "visit": "2026-01-18",
+  "lab": "eGFR 5.1"
+ },
+ "p0083": {
+  "diagnosis": "parkinson disease",
+  "size": "3.1 cm",
+  "side": "bilateral",
+  "drug": "levothyroxine",
+  "visit": "2026-10-06",
+  "lab": "ALT 6.0"
+ },
+ "p0084": {
+  "diagnosis": "type 2 diabetes with nephropathy",
+  "size": "3.1 cm",
+  "side": "left",
+  "drug": "levothyroxine",
+  "visit": "2026-07-20",
+  "lab": "TSH 5.9"
+ },
+ "p0085": {
+  "diagnosis": "parkinson disease",
+  "size": "1.8 cm",
+  "side": "right",
+  "drug": "empagliflozin",
+  "visit": "2026-05-16",
+  "lab": "hemoglobin A1c 8.2"
+ },
+ "p0086": {
+  "diagnosis": "papillary thyroid carcinoma",
+  "size": "4.2 cm",
+  "side": "right",
+  "drug": "levothyroxine",
+  "visit": "2026-10-23",
+  "lab": "creatinine 1.8"
+ },
+ "p0087": {
+  "diagnosis": "stage II breast carcinoma",
+  "size": "1.8 cm",
+  "side": "left",
+  "drug": "levothyroxine",
+  "visit": "2026-05-24",
+  "lab": "TSH 8.3"
+ },
+ "p0088": {
+  "diagnosis": "stage III colon adenocarcinoma",
+  "size": "4.2 cm",
+  "side": "bilateral",
+  "drug": "tiotropium",
+  "visit": "2026-02-18",
+  "lab": "hemoglobin A1c 4.5"
+ },
+ "p0089": {
+  "diagnosis": "stage III colon adenocarcinoma",
+  "size": "4.8 cm",
+  "side": "right",
+  "drug": "letrozole",
+  "visit": "2026-01-22",
+  "lab": "hemoglobin A1c 3.7"
+ },
+ "p0090": {
+  "diagnosis": "multiple sclerosis",
+  "size": "1.8 cm",
+  "side": "right",
+  "drug": "tiotropium",
+  "visit": "2026-05-12",
+  "lab": "eGFR 5.2"
+ },
+ "p0091": {
+  "diagnosis": "multiple sclerosis",
+  "size": "3.1 cm",
+  "side": "bilateral",
+  "drug": "capecitabine",
+  "visit": "2026-04-06",
+  "lab": "ALT 1.3"
+ },
+ "p0092": {
+  "diagnosis": "rheumatoid arthritis",
+  "size": "2.3 cm",
+  "side": "right",
+  "drug": "letrozole",
+  "visit": "2026-01-17",
+  "lab": "hemoglobin A1c 3.4"
+ },
+ "p0093": {
+  "diagnosis": "chronic kidney disease stage 3",
+  "size": "3.6 cm",
+  "side": "left",
+  "drug": "empagliflozin",
+  "visit": "2026-01-18",
+  "lab": "creatinine 2.0"
+ },
+ "p0094": {
+  "diagnosis": "rheumatoid arthritis",
+  "size": "4.8 cm",
+  "side": "bilateral",
+  "drug": "tofacitinib",
+  "visit": "2026-04-12",
+  "lab": "creatinine 7.8"
+ },
+ "p0095": {
+  "diagnosis": "parkinson disease",
+  "size": "2.3 cm",
+  "side": "right",
+  "drug": "letrozole",
+  "visit": "2026-08-23",
+  "lab": "ALT 5.2"
+ },
+ "p0096": {
+  "diagnosis": "stage II breast carcinoma",
+  "size": "2.3 cm",
+  "side": "left",
+  "drug": "letrozole",
+  "visit": "2026-04-04",
+  "lab": "ALT 2.0"
+ },
+ "p0097": {
+  "diagnosis": "multiple sclerosis",
+  "size": "2.3 cm",
+  "side": "bilateral",
+  "drug": "mesalamine",
+  "visit": "2026-08-12",
+  "lab": "eGFR 5.1"
+ },
+ "p0098": {
+  "diagnosis": "chronic kidney disease stage 3",
+  "size": "1.8 cm",
+  "side": "bilateral",
+  "drug": "tiotropium",
+  "visit": "2026-08-06",
+  "lab": "ALT 7.5"
+ },
+ "p0099": {
+  "diagnosis": "parkinson disease",
+  "size": "1.2 cm",
+  "side": "bilateral",
+  "drug": "apixaban",
+  "visit": "2026-05-03",
+  "lab": "ALT 4.7"
+ },
+ "p0100": {
+  "diagnosis": "ulcerative colitis",
+  "size": "2.3 cm",
+  "side": "right",
+  "drug": "letrozole",
+  "visit": "2026-06-23",
+  "lab": "creatinine 3.0"
+ },
+ "p0101": {
+  "diagnosis": "COPD GOLD stage 2",
+  "size": "4.8 cm",
+  "side": "right",
+  "drug": "empagliflozin",
+  "visit": "2026-01-12",
+  "lab": "eGFR 3.5"
+ },
+ "p0102": {
+  "diagnosis": "chronic kidney disease stage 3",
+  "size": "1.8 cm",
+  "side": "left",
+  "drug": "empagliflozin",
+  "visit": "2026-01-25",
+  "lab": "TSH 5.7"
+ },
+ "p0103": {
+  "diagnosis": "multiple sclerosis",
+  "size": "1.2 cm",
+  "side": "left",
+  "drug": "tofacitinib",
+  "visit": "2026-08-13",
+  "lab": "eGFR 7.1"
+ },
+ "p0104": {
+  "diagnosis": "atrial fibrillation",
+  "size": "3.1 cm",
+  "side": "right",
+  "drug": "sofosbuvir",
+  "visit": "2026-05-21",
+  "lab": "hemoglobin A1c 1.4"
+ },
+ "p0105": {
+  "diagnosis": "stage III colon adenocarcinoma",
+  "size": "3.1 cm",
+  "side": "right",
+  "drug": "tiotropium",
+  "visit": "2026-07-27",
+  "lab": "creatinine 6.9"
+ },
+ "p0106": {
+  "diagnosis": "multiple sclerosis",
+  "size": "2.7 cm",
+  "side": "bilateral",
+  "drug": "tofacitinib",
+  "visit": "2026-05-26",
+  "lab": "creatinine 3.0"
+ },
+ "p0107": {
+  "diagnosis": "ulcerative colitis",
+  "size": "4.2 cm",
+  "side": "left",
+  "drug": "mesalamine",
+  "visit": "2026-02-28",
+  "lab": "eGFR 6.5"
+ },
+ "p0108": {
+  "diagnosis": "hepatitis C cirrhosis",
+  "size": "1.2 cm",
+  "side": "left",
+  "drug": "levothyroxine",
+  "visit": "2026-11-24",
+  "lab": "eGFR 0.6"
+ },
+ "p0109": {
+  "diagnosis": "chronic kidney disease stage 3",
+  "size": "1.8 cm",
+  "side": "right",
+  "drug": "mesalamine",
+  "visit": "2026-03-03",
+  "lab": "ALT 1.2"
+ },
+ "p0110": {
+  "diagnosis": "atrial fibrillation",
+  "size": "4.2 cm",
+  "side": "bilateral",
+  "drug": "tiotropium",
+  "visit": "2026-09-23",
+  "lab": "hemoglobin A1c 1.9"
+ },
+ "p0111": {
+  "diagnosis": "atrial fibrillation",
+  "size": "4.2 cm",
+  "side": "bilateral",
+  "drug": "tiotropium",
+  "visit": "2026-12-13",
+  "lab": "ALT 3.7"
+ },
+ "p0112": {
+  "diagnosis": "stage III colon adenocarcinoma",
+  "size": "4.8 cm",
+  "side": "bilateral",
+  "drug": "capecitabine",
+  "visit": "2026-03-24",
+  "lab": "TSH 8.9"
+ },
+ "p0113": {
+  "diagnosis": "COPD GOLD stage 2",
+  "size": "2.3 cm",
+  "side": "right",
+  "drug": "sevelamer",
+  "visit": "2026-08-06",
+  "lab": "TSH 7.8"
+ },
+ "p0114": {
+  "diagnosis": "chronic kidney disease stage 3",
+  "size": "3.6 cm",
+  "side": "bilateral",
+  "drug": "empagliflozin",
+  "visit": "2026-06-18",
+  "lab": "creatinine 6.2"
+ },
+ "p0115": {
+  "diagnosis": "atrial fibrillation",
+  "size": "3.6 cm",
+  "side": "left",
+  "drug": "tofacitinib",
+  "visit": "2026-05-06",
+  "lab": "ALT 1.0"
+ },
+ "p0116": {
+  "diagnosis": "stage II breast carcinoma",
+  "size": "1.8 cm",
+  "side": "right",
+  "drug": "levothyroxine",
+  "visit": "2026-06-03",
+  "lab": "ALT 6.9"
+ },
+ "p0117": {
+  "diagnosis": "ulcerative colitis",
+  "size": "1.2 cm",
+  "side": "left",
+  "drug": "empagliflozin",
+  "visit": "2026-01-06",
+  "lab": "creatinine 8.2"
+ },
+ "p0118": {
+  "diagnosis": "parkinson disease",
+  "size": "4.8 cm",
+  "side": "bilateral",
+  "drug": "empagliflozin",
+  "visit": "2026-04-05",
+  "lab": "eGFR 4.9"
+ },
+ "p0119": {
+  "diagnosis": "type 2 diabetes with nephropathy",
+  "size": "2.3 cm",
+  "side": "left",
+  "drug": "sofosbuvir",
+  "visit": "2026-09-04",
+  "lab": "creatinine 8.1"
+ },
+ "p0120": {
+  "diagnosis": "ulcerative colitis",
+  "size": "2.3 cm",
+  "side": "bilateral",
+  "drug": "mesalamine",
+  "visit": "2026-03-19",
+  "lab": "TSH 7.8"
+ },
+ "p0121": {
+  "diagnosis": "parkinson disease",
+  "size": "1.2 cm",
+  "side": "right",
+  "drug": "sofosbuvir",
+  "visit": "2026-03-28",
+  "lab": "ALT 2.0"
+ },
+ "p0122": {
+  "diagnosis": "hepatitis C cirrhosis",
+  "size": "4.8 cm",
+  "side": "bilateral",
+  "drug": "levothyroxine",
+  "visit": "2026-02-16",
+  "lab": "TSH 6.2"
+ },
+ "p0123": {
+  "diagnosis": "type 2 diabetes with nephropathy",
+  "size": "3.1 cm",
+  "side": "left",
+  "drug": "sofosbuvir",
+  "visit": "2026-06-10",
+  "lab": "creatinine 1.7"
+ },
+ "p0124": {
+  "diagnosis": "parkinson disease",
+  "size": "4.8 cm",
+  "side": "right",
+  "drug": "capecitabine",
+  "visit": "2026-12-16",
+  "lab": "creatinine 1.6"
+ },
+ "p0125": {
+  "diagnosis": "ulcerative colitis",
+  "size": "1.8 cm",
+  "side": "left",
+  "drug": "sevelamer",
+  "visit": "2026-05-16",
+  "lab": "TSH 8.9"
+ },
+ "p0126": {
+  "diagnosis": "COPD GOLD stage 2",
+  "size": "1.2 cm",
+  "side": "right",
+  "drug": "empagliflozin",
+  "visit": "2026-10-02",
+  "lab": "hemoglobin A1c 3.1"
+ },
+ "p0127": {
+  "diagnosis": "parkinson disease",
+  "size": "1.8 cm",
+  "side": "right",
+  "drug": "sofosbuvir",
+  "visit": "2026-02-04",
+  "lab": "hemoglobin A1c 8.3"
+ },
+ "p0128": {
+  "diagnosis": "type 2 diabetes with nephropathy",
+  "size": "2.7 cm",
+  "side": "bilateral",
+  "drug": "mesalamine",
+  "visit": "2026-02-04",
+  "lab": "TSH 7.0"
+ },
+ "p0129": {
+  "diagnosis": "hepatitis C cirrhosis",
+  "size": "3.6 cm",
+  "side": "left",
+  "drug": "letrozole",
+  "visit": "2026-11-16",
+  "lab": "creatinine 3.8"
+ },
+ "p0130": {
+  "diagnosis": "rheumatoid arthritis",
+  "size": "3.6 cm",
+  "side": "bilateral",
+  "drug": "levothyroxine",
+  "visit": "2026-01-25",
+  "lab": "creatinine 8.9"
+ },
+ "p0131": {
+  "diagnosis": "stage III colon adenocarcinoma",
+  "size": "4.2 cm",
+  "side": "right",
+  "drug": "tiotropium",
+  "visit": "2026-07-12",
+  "lab": "creatinine 6.1"
+ },
+ "p0132": {
+  "diagnosis": "stage III colon adenocarcinoma",
+  "size": "3.6 cm",
+  "side": "right",
+  "drug": "capecitabine",
+  "visit": "2026-10-26",
+  "lab": "TSH 4.5"
+ },
+ "p0133": {
+  "diagnosis": "chronic kidney disease stage 3",
+  "size": "1.2 cm",
+  "side": "left",
+  "drug": "tofacitinib",
+  "visit": "2026-08-16",
+  "lab": "TSH 8.9"
+ },
+ "p0134": {
+  "diagnosis": "COPD GOLD stage 2",
+  "size": "4.2 cm",
+  "side": "right",
+  "drug": "sevelamer",
+  "visit": "2026-05-26",
+  "lab": "hemoglobin A1c 3.5"
+ },
+ "p0135": {
+  "diagnosis": "ulcerative colitis",
+  "size": "3.6 cm",
+  "side": "right",
+  "drug": "letrozole",
+  "visit": "2026-01-21",
+  "lab": "hemoglobin A1c 5.8"
+ },
+ "p0136": {
+  "diagnosis": "parkinson disease",
+  "size": "4.2 cm",
+  "side": "right",
+  "drug": "sofosbuvir",
+  "visit": "2026-02-08",
+  "lab": "hemoglobin A1c 2.0"
+ },
+ "p0137": {
+  "diagnosis": "multiple sclerosis",
+  "size": "3.6 cm",
+  "side": "left",
+  "drug": "levothyroxine",
+  "visit": "2026-01-19",
+  "lab": "hemoglobin A1c 2.6"
+ },
+ "p0138": {
+  "diagnosis": "hepatitis C cirrhosis",
+  "size": "1.8 cm",
+  "side": "bilateral",
+  "drug": "empagliflozin",
+  "visit": "2026-02-12",
+  "lab": "creatinine 2.2"
+ },
+ "p0139": {
+  "diagnosis": "stage II breast carcinoma",
+  "size": "2.7 cm",
+  "side": "left",
+  "drug": "apixaban",
+  "visit": "2026-07-10",
+  "lab": "hemoglobin A1c 1.4"
+ },
+ "p0140": {
+  "diagnosis": "ulcerative colitis",
+  "size": "1.2 cm",
+  "side": "bilateral",
+  "drug": "capecitabine",
+  "visit": "2026-01-17",
+  "lab": "creatinine 4.8"
+ },
+ "p0141": {
+  "diagnosis": "rheumatoid arthritis",
+  "size": "1.8 cm",
+  "side": "left",
+  "drug": "empagliflozin",
+  "visit": "2026-01-07",
+  "lab": "creatinine 7.4"
+ },
+ "p0142": {
+  "diagnosis": "COPD GOLD stage 2",
+  "size": "1.8 cm",
+  "side": "right",
+  "drug": "apixaban",
+  "visit": "2026-08-04",
+  "lab": "ALT 5.8"
+ },
+ "p0143": {
+  "diagnosis": "COPD GOLD stage 2",
+  "size": "4.2 cm",
+  "side": "left",
+  "drug": "mesalamine",
+  "visit": "2026-04-04",
+  "lab": "TSH 2.3"
+ },
+ "p0144": {
+  "diagnosis": "stage III colon adenocarcinoma",
+  "size": "1.8 cm",
+  "side": "right",
+  "drug": "tiotropium",
+  "visit": "2026-07-25",
+  "lab": "hemoglobin A1c 4.1"
+ },
+ "p0145": {
+  "diagnosis": "rheumatoid arthritis",
+  "size": "4.2 cm",
+  "side": "bilateral",
+  "drug": "capecitabine",
+  "visit": "2026-12-02",
+  "lab": "eGFR 2.6"
+ },
+ "p0146": {
+  "diagnosis": "rheumatoid arthritis",
+  "size": "4.8 cm",
+  "side": "bilateral",
+  "drug": "apixaban",
+  "visit": "2026-08-23",
+  "lab": "ALT 6.7"
+ },
+ "p0147": {
+  "diagnosis": "ulcerative colitis",
+  "size": "3.1 cm",
+  "side": "bilateral",
+  "drug": "sofosbuvir",
+  "visit": "2026-06-26",
+  "lab": "ALT 4.5"
+ },
+ "p0148": {
+  "diagnosis": "stage II breast carcinoma",
+  "size": "3.6 cm",
+  "side": "right",
+  "drug": "empagliflozin",
+  "visit": "2026-07-01",
+  "lab": "TSH 3.1"
+ },
+ "p0149": {
+  "diagnosis": "rheumatoid arthritis",
+  "size": "1.8 cm",
+  "side": "left",
+  "drug": "levothyroxine",
+  "visit": "2026-11-26",
+  "lab": "hemoglobin A1c 3.0"
+ },
+ "p0150": {
+  "diagnosis": "multiple sclerosis",
+  "size": "1.2 cm",
+  "side": "bilateral",
+  "drug": "sofosbuvir",
+  "visit": "2026-01-01",
+  "lab": "hemoglobin A1c 4.0"
+ },
+ "p0151": {
+  "diagnosis": "ulcerative colitis",
+  "size": "2.7 cm",
+  "side": "bilateral",
+  "drug": "tofacitinib",
+  "visit": "2026-04-28",
+  "lab": "creatinine 8.9"
+ },
+ "p0152": {
+  "diagnosis": "ulcerative colitis",
+  "size": "3.6 cm",
+  "side": "right",
+  "drug": "sevelamer",
+  "visit": "2026-02-16",
+  "lab": "hemoglobin A1c 8.6"
+ },
+ "p0153": {
+  "diagnosis": "papillary thyroid carcinoma",
+  "size": "3.6 cm",
+  "side": "bilateral",
+  "drug": "sevelamer",
+  "visit": "2026-02-04",
+  "lab": "creatinine 5.5"
+ },
+ "p0154": {
+  "diagnosis": "parkinson disease",
+  "size": "3.6 cm",
+  "side": "bilateral",
+  "drug": "mesalamine",
+  "visit": "2026-06-20",
+  "lab": "eGFR 4.0"
+ },
+ "p0155": {
+  "diagnosis": "ulcerative colitis",
+  "size": "4.2 cm",
+  "side": "bilateral",
+  "drug": "capecitabine",
+  "visit": "2026-02-05",
+  "lab": "hemoglobin A1c 7.2"
+ },
+ "p0156": {
+  "diagnosis": "rheumatoid arthritis",
+  "size": "4.2 cm",
+  "side": "right",
+  "drug": "mesalamine",
+  "visit": "2026-03-27",
+  "lab": "eGFR 2.6"
+ },
+ "p0157": {
+  "diagnosis": "stage II breast carcinoma",
+  "size": "3.1 cm",
+  "side": "right",
+  "drug": "tiotropium",
+  "visit": "2026-07-13",
+  "lab": "TSH 6.9"
+ },
+ "p0158": {
+  "diagnosis": "COPD GOLD stage 2",
+  "size": "4.2 cm",
+  "side": "right",
+  "drug": "sevelamer",
+  "visit": "2026-07-03",
+  "lab": "TSH 3.7"
+ },
+ "p0159": {
+  "diagnosis": "rheumatoid arthritis",
+  "size": "2.7 cm",
+  "side": "left",
+  "drug": "empagliflozin",
+  "visit": "2026-08-03",
+  "lab": "ALT 5.6"
+ },
+ "p0160": {
+  "diagnosis": "chronic kidney disease stage 3",
+  "size": "1.2 cm",
+  "side": "right",
+  "drug": "letrozole",
+  "visit": "2026-02-21",
+  "lab": "ALT 3.7"
+ },
+ "p0161": {
+  "diagnosis": "stage II breast carcinoma",
+  "size": "1.2 cm",
+  "side": "left",
+  "drug": "apixaban",
+  "visit": "2026-04-08",
+  "lab": "eGFR 8.2"
+ },
+ "p0162": {
+  "diagnosis": "parkinson disease",
+  "size": "2.3 cm",
+  "side": "right",
+  "drug": "capecitabine",
+  "visit": "2026-10-11",
+  "lab": "ALT 6.2"
+ },
+ "p0163": {
+  "diagnosis": "atrial fibrillation",
+  "size": "3.6 cm",
+  "side": "left",
+  "drug": "sofosbuvir",
+  "visit": "2026-11-01",
+  "lab": "creatinine 7.9"
+ },
+ "p0164": {
+  "diagnosis": "atrial fibrillation",
+  "size": "4.8 cm",
+  "side": "right",
+  "drug": "sofosbuvir",
+  "visit": "2026-05-13",
+  "lab": "TSH 5.6"
+ },
+ "p0165": {
+  "diagnosis": "parkinson disease",
+  "size": "1.8 cm",
+  "side": "bilateral",
+  "drug": "sevelamer",
+  "visit": "2026-07-06",
+  "lab": "ALT 2.6"
+ },
+ "p0166": {
+  "diagnosis": "stage III colon adenocarcinoma",
+  "size": "4.2 cm",
+  "side": "left",
+  "drug": "tofacitinib",
+  "visit": "2026-02-11",
+  "lab": "creatinine 5.4"
+ },
+ "p0167": {
+  "diagnosis": "multiple sclerosis",
+  "size": "3.6 cm",
+  "side": "left",
+  "drug": "tiotropium",
+  "visit": "2026-11-15",
+  "lab": "hemoglobin A1c 5.6"
+ },
+ "p0168": {
+  "diagnosis": "ulcerative colitis",
+  "size": "1.8 cm",
+  "side": "bilateral",
+  "drug": "tiotropium",
+  "visit": "2026-07-23",
+  "lab": "ALT 6.0"
+ },
+ "p0169": {
+  "diagnosis": "parkinson disease",
+  "size": "4.2 cm",
+  "side": "left",
+  "drug": "tiotropium",
+  "visit": "2026-03-27",
+  "lab": "hemoglobin A1c 7.7"
+ },
+ "p0170": {
+  "diagnosis": "type 2 diabetes with nephropathy",
+  "size": "1.2 cm",
+  "side": "left",
+  "drug": "levothyroxine",
+  "visit": "2026-11-11",
+  "lab": "TSH 4.1"
+ },
+ "p0171": {
+  "diagnosis": "chronic kidney disease stage 3",
+  "size": "1.8 cm",
+  "side": "left",
+  "drug": "mesalamine",
+  "visit": "2026-12-06",
+  "lab": "creatinine 5.2"
+ },
+ "p0172": {
+  "diagnosis": "atrial fibrillation",
+  "size": "2.3 cm",
+  "side": "right",
+  "drug": "sofosbuvir",
+  "visit": "2026-02-09",
+  "lab": "ALT 8.5"
+ },
+ "p0173": {
+  "diagnosis": "type 2 diabetes with nephropathy",
+  "size": "3.6 cm",
+  "side": "bilateral",
+  "drug": "levothyroxine",
+  "visit": "2026-09-20",
+  "lab": "ALT 4.5"
+ },
+ "p0174": {
+  "diagnosis": "parkinson disease",
+  "size": "3.6 cm",
+  "side": "left",
+  "drug": "levothyroxine",
+  "visit": "2026-11-20",
+  "lab": "creatinine 5.6"
+ },
+ "p0175": {
+  "diagnosis": "COPD GOLD stage 2",
+  "size": "1.2 cm",
+  "side": "left",
+  "drug": "apixaban",
+  "visit": "2026-08-07",
+  "lab": "creatinine 5.0"
+ },
+ "p0176": {
+  "diagnosis": "stage III colon adenocarcinoma",
+  "size": "1.8 cm",
+  "side": "left",
+  "drug": "empagliflozin",
+  "visit": "2026-03-12",
+  "lab": "TSH 0.5"
+ },
+ "p0177": {
+  "diagnosis": "multiple sclerosis",
+  "size": "3.6 cm",
+  "side": "left",
+  "drug": "tofacitinib",
+  "visit": "2026-08-09",
+  "lab": "TSH 1.3"
+ },
+ "p0178": {
+  "diagnosis": "ulcerative colitis",
+  "size": "3.1 cm",
+  "side": "bilateral",
+  "drug": "empagliflozin",
+  "visit": "2026-05-02",
+  "lab": "TSH 0.9"
+ },
+ "p0179": {
+  "diagnosis": "multiple sclerosis",
+  "size": "1.2 cm",
+  "side": "right",
+  "drug": "sevelamer",
+  "visit": "2026-12-09",
+  "lab": "hemoglobin A1c 2.6"
+ },
+ "p0180": {
+  "diagnosis": "type 2 diabetes with nephropathy",
+  "size": "1.2 cm",
+  "side": "left",
+  "drug": "capecitabine",
+  "visit": "2026-09-24",
+  "lab": "eGFR 7.7"
+ },
+ "p0181": {
+  "diagnosis": "rheumatoid arthritis",
+  "size": "4.8 cm",
+  "side": "bilateral",
+  "drug": "tiotropium",
+  "visit": "2026-05-26",
+  "lab": "creatinine 7.2"
+ },
+ "p0182": {
+  "diagnosis": "stage III colon adenocarcinoma",
+  "size": "1.2 cm",
+  "side": "right",
+  "drug": "tiotropium",
+  "visit": "2026-03-10",
+  "lab": "ALT 1.6"
+ },
+ "p0183": {
+  "diagnosis": "parkinson disease",
+  "size": "3.1 cm",
+  "side": "bilateral",
+  "drug": "levothyroxine",
+  "visit": "2026-05-23",
+  "lab": "hemoglobin A1c 4.0"
+ },
+ "p0184": {
+  "diagnosis": "atrial fibrillation",
+  "size": "2.7 cm",
+  "side": "right",
+  "drug": "apixaban",
+  "visit": "2026-12-12",
+  "lab": "hemoglobin A1c 6.4"
+ },
+ "p0185": {
+  "diagnosis": "papillary thyroid carcinoma",
+  "size": "1.8 cm",
+  "side": "right",
+  "drug": "capecitabine",
+  "visit": "2026-08-11",
+  "lab": "hemoglobin A1c 8.4"
+ },
+ "p0186": {
+  "diagnosis": "hepatitis C cirrhosis",
+  "size": "4.8 cm",
+  "side": "bilateral",
+  "drug": "levothyroxine",
+  "visit": "2026-08-04",
+  "lab": "creatinine 2.0"
+ },
+ "p0187": {
+  "diagnosis": "type 2 diabetes with nephropathy",
+  "size": "4.8 cm",
+  "side": "left",
+  "drug": "sofosbuvir",
+  "visit": "2026-06-04",
+  "lab": "ALT 2.7"
+ },
+ "p0188": {
+  "diagnosis": "multiple sclerosis",
+  "size": "4.2 cm",
+  "side": "bilateral",
+  "drug": "tofacitinib",
+  "visit": "2026-12-20",
+  "lab": "creatinine 9.0"
+ },
+ "p0189": {
+  "diagnosis": "papillary thyroid carcinoma",
+  "size": "4.2 cm",
+  "side": "left",
+  "drug": "mesalamine",
+  "visit": "2026-11-13",
+  "lab": "creatinine 7.3"
+ },
+ "p0190": {
+  "diagnosis": "type 2 diabetes with nephropathy",
+  "size": "3.1 cm",
+  "side": "right",
+  "drug": "empagliflozin",
+  "visit": "2026-02-03",
+  "lab": "ALT 7.7"
+ },
+ "p0191": {
+  "diagnosis": "multiple sclerosis",
+  "size": "3.1 cm",
+  "side": "right",
+  "drug": "sofosbuvir",
+  "visit": "2026-07-17",
+  "lab": "ALT 8.3"
+ },
+ "p0192": {
+  "diagnosis": "papillary thyroid carcinoma",
+  "size": "1.8 cm",
+  "side": "right",
+  "drug": "tofacitinib",
+  "visit": "2026-10-07",
+  "lab": "TSH 2.3"
+ },
+ "p0193": {
+  "diagnosis": "COPD GOLD stage 2",
+  "size": "3.6 cm",
+  "side": "right",
+  "drug": "capecitabine",
+  "visit": "2026-09-25",
+  "lab": "eGFR 4.6"
+ },
+ "p0194": {
+  "diagnosis": "multiple sclerosis",
+  "size": "2.3 cm",
+  "side": "bilateral",
+  "drug": "capecitabine",
+  "visit": "2026-03-08",
+  "lab": "eGFR 3.7"
+ },
+ "p0195": {
+  "diagnosis": "stage III colon adenocarcinoma",
+  "size": "1.2 cm",
+  "side": "left",
+  "drug": "mesalamine",
+  "visit": "2026-05-08",
+  "lab": "creatinine 5.0"
+ },
+ "p0196": {
+  "diagnosis": "stage II breast carcinoma",
+  "size": "1.2 cm",
+  "side": "bilateral",
+  "drug": "tofacitinib",
+  "visit": "2026-04-17",
+  "lab": "TSH 1.8"
+ },
+ "p0197": {
+  "diagnosis": "ulcerative colitis",
+  "size": "3.6 cm",
+  "side": "right",
+  "drug": "capecitabine",
+  "visit": "2026-01-16",
+  "lab": "hemoglobin A1c 4.4"
+ },
+ "p0198": {
+  "diagnosis": "rheumatoid arthritis",
+  "size": "2.3 cm",
+  "side": "right",
+  "drug": "levothyroxine",
+  "visit": "2026-04-10",
+  "lab": "eGFR 1.1"
+ },
+ "p0199": {
+  "diagnosis": "multiple sclerosis",
+  "size": "3.1 cm",
+  "side": "bilateral",
+  "drug": "letrozole",
+  "visit": "2026-08-20",
+  "lab": "hemoglobin A1c 1.4"
+ },
+ "p0200": {
+  "diagnosis": "stage II breast carcinoma",
+  "size": "3.1 cm",
+  "side": "right",
+  "drug": "capecitabine",
+  "visit": "2026-10-13",
+  "lab": "creatinine 5.4"
+ },
+ "p0201": {
+  "diagnosis": "ulcerative colitis",
+  "size": "3.1 cm",
+  "side": "left",
+  "drug": "letrozole",
+  "visit": "2026-12-03",
+  "lab": "ALT 7.0"
+ },
+ "p0202": {
+  "diagnosis": "papillary thyroid carcinoma",
+  "size": "3.1 cm",
+  "side": "left",
+  "drug": "capecitabine",
+  "visit": "2026-08-08",
+  "lab": "creatinine 5.6"
+ },
+ "p0203": {
+  "diagnosis": "stage II breast carcinoma",
+  "size": "1.2 cm",
+  "side": "left",
+  "drug": "levothyroxine",
+  "visit": "2026-10-28",
+  "lab": "ALT 6.3"
+ },
+ "p0204": {
+  "diagnosis": "papillary thyroid carcinoma",
+  "size": "2.7 cm",
+  "side": "right",
+  "drug": "tiotropium",
+  "visit": "2026-04-15",
+  "lab": "eGFR 8.5"
+ },
+ "p0205": {
+  "diagnosis": "COPD GOLD stage 2",
+  "size": "1.2 cm",
+  "side": "bilateral",
+  "drug": "tiotropium",
+  "visit": "2026-05-26",
+  "lab": "TSH 2.3"
+ },
+ "p0206": {
+  "diagnosis": "hepatitis C cirrhosis",
+  "size": "2.7 cm",
+  "side": "right",
+  "drug": "letrozole",
+  "visit": "2026-10-03",
+  "lab": "eGFR 8.1"
+ },
+ "p0207": {
+  "diagnosis": "stage II breast carcinoma",
+  "size": "3.6 cm",
+  "side": "bilateral",
+  "drug": "tiotropium",
+  "visit": "2026-06-14",
+  "lab": "eGFR 4.4"
+ },
+ "p0208": {
+  "diagnosis": "COPD GOLD stage 2",
+  "size": "4.8 cm",
+  "side": "bilateral",
+  "drug": "sevelamer",
+  "visit": "2026-08-26",
+  "lab": "ALT 2.4"
+ },
+ "p0209": {
+  "diagnosis": "parkinson disease",
+  "size": "2.3 cm",
+  "side": "bilateral",
+  "drug": "empagliflozin",
+  "visit": "2026-12-25",
+  "lab": "TSH 8.3"
+ },
+ "p0210": {
+  "diagnosis": "stage II breast carcinoma",
+  "size": "2.7 cm",
+  "side": "left",
+  "drug": "sofosbuvir",
+  "visit": "2026-01-12",
+  "lab": "hemoglobin A1c 2.8"
+ },
+ "p0211": {
+  "diagnosis": "stage II breast carcinoma",
+  "size": "4.2 cm",
+  "side": "bilateral",
+  "drug": "tofacitinib",
+  "visit": "2026-10-13",
+  "lab": "TSH 2.4"
+ },
+ "p0212": {
+  "diagnosis": "rheumatoid arthritis",
+  "size": "1.2 cm",
+  "side": "right",
+  "drug": "sofosbuvir",
+  "visit": "2026-12-08",
+  "lab": "eGFR 5.9"
+ },
+ "p0213": {
+  "diagnosis": "multiple sclerosis",
+  "size": "2.7 cm",
+  "side": "left",
+  "drug": "tofacitinib",
+  "visit": "2026-12-04",
+  "lab": "ALT 6.0"
+ },
+ "p0214": {
+  "diagnosis": "chronic kidney disease stage 3",
+  "size": "4.8 cm",
+  "side": "right",
+  "drug": "sofosbuvir",
+  "visit": "2026-10-04",
+  "lab": "eGFR 3.3"
+ },
+ "p0215": {
+  "diagnosis": "atrial fibrillation",
+  "size": "1.2 cm",
+  "side": "right",
+  "drug": "capecitabine",
+  "visit": "2026-07-10",
+  "lab": "eGFR 4.9"
+ },
+ "p0216": {
+  "diagnosis": "stage III colon adenocarcinoma",
+  "size": "2.3 cm",
+  "side": "left",
+  "drug": "sevelamer",
+  "visit": "2026-05-06",
+  "lab": "eGFR 5.2"
+ },
+ "p0217": {
+  "diagnosis": "hepatitis C cirrhosis",
+  "size": "4.8 cm",
+  "side": "bilateral",
+  "drug": "tofacitinib",
+  "visit": "2026-11-04",
+  "lab": "TSH 8.1"
+ },
+ "p0218": {
+  "diagnosis": "parkinson disease",
+  "size": "2.3 cm",
+  "side": "left",
+  "drug": "capecitabine",
+  "visit": "2026-07-27",
+  "lab": "creatinine 0.9"
+ },
+ "p0219": {
+  "diagnosis": "stage II breast carcinoma",
+  "size": "2.7 cm",
+  "side": "bilateral",
+  "drug": "tiotropium",
+  "visit": "2026-08-03",
+  "lab": "hemoglobin A1c 3.0"
+ },
+ "p0220": {
+  "diagnosis": "chronic kidney disease stage 3",
+  "size": "4.8 cm",
+  "side": "right",
+  "drug": "letrozole",
+  "visit": "2026-02-17",
+  "lab": "hemoglobin A1c 4.5"
+ },
+ "p0221": {
+  "diagnosis": "parkinson disease",
+  "size": "2.7 cm",
+  "side": "bilateral",
+  "drug": "empagliflozin",
+  "visit": "2026-03-22",
+  "lab": "eGFR 7.2"
+ },
+ "p0222": {
+  "diagnosis": "COPD GOLD stage 2",
+  "size": "3.6 cm",
+  "side": "right",
+  "drug": "levothyroxine",
+  "visit": "2026-01-20",
+  "lab": "TSH 6.9"
+ },
+ "p0223": {
+  "diagnosis": "type 2 diabetes with nephropathy",
+  "size": "1.2 cm",
+  "side": "right",
+  "drug": "mesalamine",
+  "visit": "2026-05-07",
+  "lab": "TSH 7.4"
+ },
+ "p0224": {
+  "diagnosis": "rheumatoid arthritis",
+  "size": "3.1 cm",
+  "side": "bilateral",
+  "drug": "levothyroxine",
+  "visit": "2026-09-28",
+  "lab": "hemoglobin A1c 6.4"
+ },
+ "p0225": {
+  "diagnosis": "rheumatoid arthritis",
+  "size": "4.2 cm",
+  "side": "left",
+  "drug": "mesalamine",
+  "visit": "2026-02-21",
+  "lab": "ALT 5.2"
+ },
+ "p0226": {
+  "diagnosis": "stage II breast carcinoma",
+  "size": "3.6 cm",
+  "side": "right",
+  "drug": "empagliflozin",
+  "visit": "2026-11-04",
+  "lab": "ALT 5.4"
+ },
+ "p0227": {
+  "diagnosis": "parkinson disease",
+  "size": "1.2 cm",
+  "side": "right",
+  "drug": "sofosbuvir",
+  "visit": "2026-12-02",
+  "lab": "eGFR 7.4"
+ },
+ "p0228": {
+  "diagnosis": "ulcerative colitis",
+  "size": "1.2 cm",
+  "side": "right",
+  "drug": "tiotropium",
+  "visit": "2026-12-17",
+  "lab": "TSH 3.9"
+ },
+ "p0229": {
+  "diagnosis": "chronic kidney disease stage 3",
+  "size": "3.1 cm",
+  "side": "bilateral",
+  "drug": "empagliflozin",
+  "visit": "2026-12-21",
+  "lab": "hemoglobin A1c 2.4"
+ },
+ "p0230": {
+  "diagnosis": "COPD GOLD stage 2",
+  "size": "4.8 cm",
+  "side": "bilateral",
+  "drug": "tofacitinib",
+  "visit": "2026-11-10",
+  "lab": "eGFR 7.9"
+ },
+ "p0231": {
+  "diagnosis": "multiple sclerosis",
+  "size": "3.1 cm",
+  "side": "right",
+  "drug": "tiotropium",
+  "visit": "2026-01-11",
+  "lab": "ALT 7.2"
+ },
+ "p0232": {
+  "diagnosis": "hepatitis C cirrhosis",
+  "size": "2.7 cm",
+  "side": "right",
+  "drug": "tiotropium",
+  "visit": "2026-06-07",
+  "lab": "eGFR 2.6"
+ },
+ "p0233": {
+  "diagnosis": "atrial fibrillation",
+  "size": "2.3 cm",
+  "side": "right",
+  "drug": "sevelamer",
+  "visit": "2026-10-22",
+  "lab": "eGFR 5.0"
+ },
+ "p0234": {
+  "diagnosis": "atrial fibrillation",
+  "size": "2.7 cm",
+  "side": "left",
+  "drug": "capecitabine",
+  "visit": "2026-09-12",
+  "lab": "ALT 2.6"
+ },
+ "p0235": {
+  "diagnosis": "ulcerative colitis",
+  "size": "3.6 cm",
+  "side": "left",
+  "drug": "letrozole",
+  "visit": "2026-06-01",
+  "lab": "ALT 0.7"
+ },
+ "p0236": {
+  "diagnosis": "parkinson disease",
+  "size": "4.8 cm",
+  "side": "bilateral",
+  "drug": "mesalamine",
+  "visit": "2026-09-17",
+  "lab": "TSH 8.9"
+ },
+ "p0237": {
+  "diagnosis": "papillary thyroid carcinoma",
+  "size": "1.2 cm",
+  "side": "bilateral",
+  "drug": "tiotropium",
+  "visit": "2026-09-08",
+  "lab": "TSH 1.8"
+ },
+ "p0238": {
+  "diagnosis": "multiple sclerosis",
+  "size": "4.8 cm",
+  "side": "left",
+  "drug": "sofosbuvir",
+  "visit": "2026-05-27",
+  "lab": "creatinine 5.1"
+ },
+ "p0239": {
+  "diagnosis": "multiple sclerosis",
+  "size": "1.8 cm",
+  "side": "bilateral",
+  "drug": "capecitabine",
+  "visit": "2026-02-25",
+  "lab": "hemoglobin A1c 3.5"
+ },
+ "p0240": {
+  "diagnosis": "rheumatoid arthritis",
+  "size": "4.8 cm",
+  "side": "right",
+  "drug": "tiotropium",
+  "visit": "2026-08-12",
+  "lab": "hemoglobin A1c 8.7"
+ },
+ "p0241": {
+  "diagnosis": "type 2 diabetes with nephropathy",
+  "size": "4.2 cm",
+  "side": "bilateral",
+  "drug": "mesalamine",
+  "visit": "2026-07-24",
+  "lab": "eGFR 6.5"
+ },
+ "p0242": {
+  "diagnosis": "chronic kidney disease stage 3",
+  "size": "4.2 cm",
+  "side": "left",
+  "drug": "levothyroxine",
+  "visit": "2026-11-19",
+  "lab": "eGFR 7.8"
+ },
+ "p0243": {
+  "diagnosis": "stage II breast carcinoma",
+  "size": "1.2 cm",
+  "side": "bilateral",
+  "drug": "tiotropium",
+  "visit": "2026-02-06",
+  "lab": "creatinine 8.7"
+ },
+ "p0244": {
+  "diagnosis": "stage III colon adenocarcinoma",
+  "size": "3.6 cm",
+  "side": "bilateral",
+  "drug": "mesalamine",
+  "visit": "2026-10-23",
+  "lab": "TSH 4.9"
+ },
+ "p0245": {
+  "diagnosis": "chronic kidney disease stage 3",
+  "size": "1.2 cm",
+  "side": "left",
+  "drug": "apixaban",
+  "visit": "2026-04-23",
+  "lab": "creatinine 8.3"
+ },
+ "p0246": {
+  "diagnosis": "chronic kidney disease stage 3",
+  "size": "1.2 cm",
+  "side": "right",
+  "drug": "empagliflozin",
+  "visit": "2026-02-25",
+  "lab": "creatinine 2.5"
+ },
+ "p0247": {
+  "diagnosis": "multiple sclerosis",
+  "size": "4.2 cm",
+  "side": "right",
+  "drug": "mesalamine",
+  "visit": "2026-07-15",
+  "lab": "hemoglobin A1c 6.3"
+ },
+ "p0248": {
+  "diagnosis": "stage III colon adenocarcinoma",
+  "size": "4.8 cm",
+  "side": "right",
+  "drug": "mesalamine",
+  "visit": "2026-07-02",
+  "lab": "hemoglobin A1c 2.3"
+ },
+ "p0249": {
+  "diagnosis": "rheumatoid arthritis",
+  "size": "1.8 cm",
+  "side": "bilateral",
+  "drug": "empagliflozin",
+  "visit": "2026-03-06",
+  "lab": "ALT 1.4"
+ },
+ "p0250": {
+  "diagnosis": "stage II breast carcinoma",
+  "size": "4.8 cm",
+  "side": "right",
+  "drug": "empagliflozin",
+  "visit": "2026-01-21",
+  "lab": "hemoglobin A1c 6.4"
+ },
+ "p0251": {
+  "diagnosis": "rheumatoid arthritis",
+  "size": "1.2 cm",
+  "side": "right",
+  "drug": "empagliflozin",
+  "visit": "2026-09-01",
+  "lab": "creatinine 1.9"
+ },
+ "p0252": {
+  "diagnosis": "hepatitis C cirrhosis",
+  "size": "3.1 cm",
+  "side": "right",
+  "drug": "tiotropium",
+  "visit": "2026-09-24",
+  "lab": "hemoglobin A1c 2.4"
+ },
+ "p0253": {
+  "diagnosis": "ulcerative colitis",
+  "size": "3.1 cm",
+  "side": "left",
+  "drug": "sevelamer",
+  "visit": "2026-09-16",
+  "lab": "hemoglobin A1c 4.0"
+ },
+ "p0254": {
+  "diagnosis": "hepatitis C cirrhosis",
+  "size": "4.2 cm",
+  "side": "left",
+  "drug": "tofacitinib",
+  "visit": "2026-12-05",
+  "lab": "eGFR 7.7"
+ },
+ "p0255": {
+  "diagnosis": "parkinson disease",
+  "size": "2.7 cm",
+  "side": "left",
+  "drug": "tiotropium",
+  "visit": "2026-06-11",
+  "lab": "creatinine 3.9"
+ },
+ "p0256": {
+  "diagnosis": "COPD GOLD stage 2",
+  "size": "1.8 cm",
+  "side": "bilateral",
+  "drug": "tiotropium",
+  "visit": "2026-09-27",
+  "lab": "hemoglobin A1c 3.8"
+ },
+ "p0257": {
+  "diagnosis": "stage II breast carcinoma",
+  "size": "1.2 cm",
+  "side": "left",
+  "drug": "tofacitinib",
+  "visit": "2026-01-10",
+  "lab": "ALT 3.7"
+ },
+ "p0258": {
+  "diagnosis": "COPD GOLD stage 2",
+  "size": "1.8 cm",
+  "side": "bilateral",
+  "drug": "tiotropium",
+  "visit": "2026-08-27",
+  "lab": "ALT 5.1"
+ },
+ "p0259": {
+  "diagnosis": "parkinson disease",
+  "size": "3.1 cm",
+  "side": "left",
+  "drug": "apixaban",
+  "visit": "2026-05-27",
+  "lab": "hemoglobin A1c 5.1"
+ },
+ "p0260": {
+  "diagnosis": "atrial fibrillation",
+  "size": "3.6 cm",
+  "side": "left",
+  "drug": "mesalamine",
+  "visit": "2026-08-02",
+  "lab": "eGFR 3.1"
+ },
+ "p0261": {
+  "diagnosis": "stage III colon adenocarcinoma",
+  "size": "1.8 cm",
+  "side": "right",
+  "drug": "tiotropium",
+  "visit": "2026-08-13",
+  "lab": "TSH 8.3"
+ },
+ "p0262": {
+  "diagnosis": "COPD GOLD stage 2",
+  "size": "4.2 cm",
+  "side": "left",
+  "drug": "sevelamer",
+  "visit": "2026-11-24",
+  "lab": "eGFR 3.8"
+ },
+ "p0263": {
+  "diagnosis": "papillary thyroid carcinoma",
+  "size": "1.8 cm",
+  "side": "right",
+  "drug": "tofacitinib",
+  "visit": "2026-05-28",
+  "lab": "eGFR 5.5"
+ },
+ "p0264": {
+  "diagnosis": "ulcerative colitis",
+  "size": "3.1 cm",
+  "side": "bilateral",
+  "drug": "mesalamine",
+  "visit": "2026-07-07",
+  "lab": "eGFR 0.8"
+ },
+ "p0265": {
+  "diagnosis": "stage III colon adenocarcinoma",
+  "size": "3.1 cm",
+  "side": "right",
+  "drug": "capecitabine",
+  "visit": "2026-02-08",
+  "lab": "ALT 2.3"
+ },
+ "p0266": {
+  "diagnosis": "parkinson disease",
+  "size": "4.8 cm",
+  "side": "right",
+  "drug": "capecitabine",
+  "visit": "2026-07-09",
+  "lab": "eGFR 2.4"
+ },
+ "p0267": {
+  "diagnosis": "rheumatoid arthritis",
+  "size": "4.8 cm",
+  "side": "left",
+  "drug": "sofosbuvir",
+  "visit": "2026-03-23",
+  "lab": "creatinine 6.5"
+ },
+ "p0268": {
+  "diagnosis": "chronic kidney disease stage 3",
+  "size": "4.8 cm",
+  "side": "right",
+  "drug": "sofosbuvir",
+  "visit": "2026-07-15",
+  "lab": "ALT 3.6"
+ },
+ "p0269": {
+  "diagnosis": "atrial fibrillation",
+  "size": "3.1 cm",
+  "side": "left",
+  "drug": "letrozole",
+  "visit": "2026-02-06",
+  "lab": "creatinine 2.7"
+ },
+ "p0270": {
+  "diagnosis": "atrial fibrillation",
+  "size": "4.2 cm",
+  "side": "right",
+  "drug": "mesalamine",
+  "visit": "2026-06-10",
+  "lab": "creatinine 2.5"
+ },
+ "p0271": {
+  "diagnosis": "type 2 diabetes with nephropathy",
+  "size": "4.2 cm",
+  "side": "right",
+  "drug": "capecitabine",
+  "visit": "2026-05-19",
+  "lab": "eGFR 5.7"
+ },
+ "p0272": {
+  "diagnosis": "hepatitis C cirrhosis",
+  "size": "2.3 cm",
+  "side": "right",
+  "drug": "apixaban",
+  "visit": "2026-11-11",
+  "lab": "TSH 7.9"
+ },
+ "p0273": {
+  "diagnosis": "multiple sclerosis",
+  "size": "1.8 cm",
+  "side": "right",
+  "drug": "apixaban",
+  "visit": "2026-08-20",
+  "lab": "TSH 2.4"
+ },
+ "p0274": {
+  "diagnosis": "stage III colon adenocarcinoma",
+  "size": "3.1 cm",
+  "side": "left",
+  "drug": "capecitabine",
+  "visit": "2026-08-11",
+  "lab": "creatinine 4.7"
+ },
+ "p0275": {
+  "diagnosis": "stage III colon adenocarcinoma",
+  "size": "1.8 cm",
+  "side": "bilateral",
+  "drug": "empagliflozin",
+  "visit": "2026-08-16",
+  "lab": "TSH 9.0"
+ },
+ "p0276": {
+  "diagnosis": "atrial fibrillation",
+  "size": "1.2 cm",
+  "side": "right",
+  "drug": "apixaban",
+  "visit": "2026-02-22",
+  "lab": "eGFR 2.7"
+ },
+ "p0277": {
+  "diagnosis": "ulcerative colitis",
+  "size": "2.3 cm",
+  "side": "bilateral",
+  "drug": "mesalamine",
+  "visit": "2026-02-22",
+  "lab": "hemoglobin A1c 1.5"
+ },
+ "p0278": {
+  "diagnosis": "chronic kidney disease stage 3",
+  "size": "3.1 cm",
+  "side": "right",
+  "drug": "apixaban",
+  "visit": "2026-05-06",
+  "lab": "ALT 2.3"
+ },
+ "p0279": {
+  "diagnosis": "papillary thyroid carcinoma",
+  "size": "3.6 cm",
+  "side": "right",
+  "drug": "sevelamer",
+  "visit": "2026-07-18",
+  "lab": "creatinine 6.3"
+ },
+ "p0280": {
+  "diagnosis": "type 2 diabetes with nephropathy",
+  "size": "1.8 cm",
+  "side": "left",
+  "drug": "sofosbuvir",
+  "visit": "2026-07-01",
+  "lab": "hemoglobin A1c 3.6"
+ },
+ "p0281": {
+  "diagnosis": "stage II breast carcinoma",
+  "size": "1.8 cm",
+  "side": "left",
+  "drug": "levothyroxine",
+  "visit": "2026-09-03",
+  "lab": "eGFR 4.9"
+ },
+ "p0282": {
+  "diagnosis": "type 2 diabetes with nephropathy",
+  "size": "2.3 cm",
+  "side": "right",
+  "drug": "levothyroxine",
+  "visit": "2026-10-26",
+  "lab": "creatinine 3.1"
+ },
+ "p0283": {
+  "diagnosis": "multiple sclerosis",
+  "size": "3.1 cm",
+  "side": "bilateral",
+  "drug": "empagliflozin",
+  "visit": "2026-09-16",
+  "lab": "ALT 8.0"
+ },
+ "p0284": {
+  "diagnosis": "papillary thyroid carcinoma",
+  "size": "2.3 cm",
+  "side": "right",
+  "drug": "sevelamer",
+  "visit": "2026-12-01",
+  "lab": "creatinine 4.4"
+ },
+ "p0285": {
+  "diagnosis": "ulcerative colitis",
+  "size": "1.8 cm",
+  "side": "bilateral",
+  "drug": "sevelamer",
+  "visit": "2026-08-07",
+  "lab": "hemoglobin A1c 3.9"
+ },
+ "p0286": {
+  "diagnosis": "chronic kidney disease stage 3",
+  "size": "2.3 cm",
+  "side": "bilateral",
+  "drug": "empagliflozin",
+  "visit": "2026-04-20",
+  "lab": "TSH 4.8"
+ },
+ "p0287": {
+  "diagnosis": "hepatitis C cirrhosis",
+  "size": "2.7 cm",
+  "side": "right",
+  "drug": "tofacitinib",
+  "visit": "2026-04-16",
+  "lab": "TSH 6.7"
+ },
+ "p0288": {
+  "diagnosis": "multiple sclerosis",
+  "size": "1.8 cm",
+  "side": "left",
+  "drug": "mesalamine",
+  "visit": "2026-10-14",
+  "lab": "eGFR 0.7"
+ },
+ "p0289": {
+  "diagnosis": "hepatitis C cirrhosis",
+  "size": "4.8 cm",
+  "side": "right",
+  "drug": "mesalamine",
+  "visit": "2026-05-13",
+  "lab": "hemoglobin A1c 0.9"
+ },
+ "p0290": {
+  "diagnosis": "chronic kidney disease stage 3",
+  "size": "3.6 cm",
+  "side": "left",
+  "drug": "sofosbuvir",
+  "visit": "2026-08-18",
+  "lab": "TSH 8.8"
+ },
+ "p0291": {
+  "diagnosis": "atrial fibrillation",
+  "size": "2.7 cm",
+  "side": "bilateral",
+  "drug": "sevelamer",
+  "visit": "2026-02-28",
+  "lab": "TSH 1.9"
+ },
+ "p0292": {
+  "diagnosis": "ulcerative colitis",
+  "size": "1.2 cm",
+  "side": "bilateral",
+  "drug": "mesalamine",
+  "visit": "2026-09-25",
+  "lab": "eGFR 2.4"
+ },
+ "p0293": {
+  "diagnosis": "atrial fibrillation",
+  "size": "2.3 cm",
+  "side": "bilateral",
+  "drug": "mesalamine",
+  "visit": "2026-07-17",
+  "lab": "ALT 6.6"
+ },
+ "p0294": {
+  "diagnosis": "stage III colon adenocarcinoma",
+  "size": "3.6 cm",
+  "side": "left",
+  "drug": "levothyroxine",
+  "visit": "2026-06-24",
+  "lab": "ALT 1.9"
+ },
+ "p0295": {
+  "diagnosis": "COPD GOLD stage 2",
+  "size": "2.3 cm",
+  "side": "right",
+  "drug": "apixaban",
+  "visit": "2026-10-17",
+  "lab": "creatinine 6.4"
+ },
+ "p0296": {
+  "diagnosis": "rheumatoid arthritis",
+  "size": "2.7 cm",
+  "side": "left",
+  "drug": "levothyroxine",
+  "visit": "2026-04-26",
+  "lab": "hemoglobin A1c 6.5"
+ },
+ "p0297": {
+  "diagnosis": "atrial fibrillation",
+  "size": "1.2 cm",
+  "side": "bilateral",
+  "drug": "empagliflozin",
+  "visit": "2026-12-15",
+  "lab": "creatinine 6.0"
+ },
+ "p0298": {
+  "diagnosis": "hepatitis C cirrhosis",
+  "size": "4.8 cm",
+  "side": "left",
+  "drug": "empagliflozin",
+  "visit": "2026-10-06",
+  "lab": "ALT 1.0"
+ },
+ "p0299": {
+  "diagnosis": "stage II breast carcinoma",
+  "size": "2.7 cm",
+  "side": "left",
+  "drug": "mesalamine",
+  "visit": "2026-07-16",
+  "lab": "creatinine 2.2"
+ }
+}

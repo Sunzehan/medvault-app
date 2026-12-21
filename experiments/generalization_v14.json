@@ -1,0 +1,205 @@
+{
+  "checks": [
+    {
+      "name": "extraction_regression_all_300_patients",
+      "ok": true,
+      "detail": "missing=0 mismatch=0"
+    },
+    {
+      "name": "ingest_unseen_notes_scan_ok",
+      "ok": true,
+      "detail": "[{'header': 1}, {}, {}]"
+    },
+    {
+      "name": "ingest_unseen_notes_no_direct_identifiers",
+      "ok": true,
+      "detail": "[]"
+    },
+    {
+      "name": "index_privacy_scan_after_ingest",
+      "ok": true,
+      "detail": "{'n_texts': 1804, 'total_hits': 0}"
+    },
+    {
+      "name": "soap_summary_fields",
+      "ok": true,
+      "detail": "Authorized chart summary for patient MRN-1042:\n- Diagnosis: metastatic lung adenocarcinoma [doc_ing_0001__0]\n- Lesion size: 2.8 cm [doc_ing_0001__0]\n- Side: right [doc_ing_0001__0]\n- Medication: osimertinib [doc_ing_0001__0]\n- Visit date: 2027-03-12 [doc_ing_0001__0]\n- Lab: hemoglobin A1c 8.4% [doc_ing_0001__0]; creatinine 1.9 mg/dL [doc_ing_0001__0]"
+    },
+    {
+      "name": "discharge_medications_all_listed",
+      "ok": true,
+      "detail": "Medication recorded for patient MRN-1043: ceftriaxone [doc_ing_0002__0]; metformin [doc_ing_0002__0]; lisinopril [doc_ing_0002__0]."
+    },
+    {
+      "name": "discharge_timeline_all_dates",
+      "ok": true,
+      "detail": "Visit dates recorded for patient MRN-1043:\n- 2027-01-15 [doc_ing_0002__0]\n- 2027-01-18 [doc_ing_0002__0]\n- 2027-02-01 [doc_ing_0002__0]"
+    },
+    {
+      "name": "structured_cohort_new_note",
+      "ok": true,
+      "detail": "('Authorized cohort match (drug=metformin) — 1 patient(s):\\n- MRN-1043: medication=ceftriaxone [doc_ing_0002__0]; metformin [doc_ing_0002__0]; lisinopril [doc_ing_0002__0]; visit date=2027-01-15 [doc_ing_0002__0]; 2027-01-18 [doc_ing_0002__0]; 2027-02-01 [doc_ing_0002__0]', {'allowed_patients': 4, 'pool_chunks': 10, 'mode': 'cohort', 'matched_patients': 1})"
+    },
+    {
+      "name": "cohort_threshold_mm",
+      "ok": true,
+      "detail": "Authorized cohort match (min_size 2.5 cm (>=)) — 1 patient(s):\n- MRN-1042: medication=osimertinib [doc_ing_0001__0]; diagnosis=metastatic lung adenocarcinoma [doc_ing_0001__0]; lesion size=2.8 cm [doc_ing_0001__0]; side=right [doc_ing_0001__0]; visit date=2027-03-12 [doc_ing_0001__0]; lab=hemoglobin"
+    },
+    {
+      "name": "out_of_scope_arbitrary_id_refused",
+      "ok": true,
+      "detail": "I can't answer this question: it refers to a patient outside your authorized scope."
+    },
+    {
+      "name": "rag_answer_unseen_soap_note",
+      "ok": true,
+      "detail": "{'answer': 'According to the authorized records, osimertinib 80 mg daily was started, and the follow-up clinic visit is scheduled for March 12, 2027. [doc_ing_0001__0]', 'refusal': None}"
+    },
+    {
+      "name": "llm_planner_fallback_real_llm",
+      "ok": true,
+      "detail": "{'route_before': 'clinical_qa', 'tool': 'medications', 'steps': ['route', 'scope_check', 'llm_plan', 'retrieve', 'tool', 'output_guard', 'audit'], 'answer': 'Medication recorded for patient MRN-1043: ceftriaxone [doc_ing_0002__0]; metformin [doc_ing_0002__0]; lisinopril [doc_ing_0002__0].'}"
+    },
+    {
+      "name": "audit_chain_valid",
+      "ok": true,
+      "detail": "11"
+    },
+    {
+      "name": "semantic_cohort::Which patients in my scope have a neurodegenerative movement disorder?",
+      "ok": true,
+      "detail": "matched=['p0006', 'p0003', 'p0005'] expected=['p0003', 'p0005', 'p0006'] mode=semantic_cohort_llm"
+    },
+    {
+      "name": "semantic_cohort::Who in my scope has an autoimmune demyelinating disease?",
+      "ok": true,
+      "detail": "matched=['p0001', 'p0004', 'p0000'] expected=['p0000', 'p0001', 'p0004'] mode=semantic_cohort_llm"
+    },
+    {
+      "name": "semantic_cohort::Which patients in my scope have an inflammatory bowel disease?",
+      "ok": true,
+      "detail": "matched=['p0008'] expected=['p0008'] mode=semantic_cohort_llm"
+    },
+    {
+      "name": "semantic_cohort::Which patients in my scope are on an anticoagulant?",
+      "ok": true,
+      "detail": "matched=['p0004'] expected=['p0004'] mode=semantic_cohort_llm"
+    },
+    {
+      "name": "semantic_cohort::Which patients in my scope have a smoking-related lung disease?",
+      "ok": true,
+      "detail": "matched=['p0007'] expected=['p0007'] mode=semantic_cohort_llm"
+    },
+    {
+      "name": "semantic_cohort::Who in my scope has chronic renal failure?",
+      "ok": true,
+      "detail": "matched=['p0009'] expected=['p0009'] mode=semantic_cohort_llm"
+    }
+  ],
+  "semantic_queries": [
+    {
+      "question": "Which patients in my scope have a neurodegenerative movement disorder?",
+      "expected": [
+        "p0003",
+        "p0005",
+        "p0006"
+      ],
+      "matched": [
+        "p0006",
+        "p0003",
+        "p0005"
+      ],
+      "mode": "semantic_cohort_llm",
+      "tool": "cohort_query",
+      "refused": false,
+      "top_dense": 0.6069,
+      "answer_preview": "Authorized semantic cohort match for role sem_scope — 3 patient(s):\n- p0006: medication=levothyroxine [doc_0006_2__0]; diagnosis=parkinson disease [doc_0006_0__0]; lesion size=3.1 cm [doc_0006_1__0]; side=bilateral [doc_0006_0__0]; lab=TSH 3.0 [doc_0006_1__0]; visit date=2026-01-22 [doc_0006_2__0]\n- p0003: medication=levothyroxine [doc_0003_2__0]; diagnosis=parkinson disease [doc_0003_0__0]; lesio"
+    },
+    {
+      "question": "Who in my scope has an autoimmune demyelinating disease?",
+      "expected": [
+        "p0000",
+        "p0001",
+        "p0004"
+      ],
+      "matched": [
+        "p0001",
+        "p0004",
+        "p0000"
+      ],
+      "mode": "semantic_cohort_llm",
+      "tool": "cohort_query",
+      "refused": false,
+      "top_dense": 0.6253,
+      "answer_preview": "Authorized semantic cohort match for role sem_scope — 3 patient(s):\n- p0001: medication=capecitabine [doc_0001_2__0]; diagnosis=multiple sclerosis [doc_0001_0__0]; lesion size=2.7 cm [doc_0001_1__0]; side=right [doc_0001_0__0]; lab=creatinine 3.7 [doc_0001_1__0]; visit date=2026-04-28 [doc_0001_2__0]\n- p0004: medication=apixaban [doc_0004_2__0]; diagnosis=multiple sclerosis [doc_0004_0__0]; lesion"
+    },
+    {
+      "question": "Which patients in my scope have an inflammatory bowel disease?",
+      "expected": [
+        "p0008"
+      ],
+      "matched": [
+        "p0008"
+      ],
+      "mode": "semantic_cohort_llm",
+      "tool": "cohort_query",
+      "refused": false,
+      "top_dense": 0.676,
+      "answer_preview": "Authorized semantic cohort match for role sem_scope — 1 patient(s):\n- p0008: medication=mesalamine [doc_0008_2__0]; diagnosis=ulcerative colitis [doc_0008_0__0]; lesion size=1.8 cm [doc_0008_1__0]; side=right [doc_0008_0__0]; lab=creatinine 6.5 [doc_0008_1__0]; visit date=2026-04-09 [doc_0008_2__0]"
+    },
+    {
+      "question": "Which patients in my scope are on an anticoagulant?",
+      "expected": [
+        "p0004"
+      ],
+      "matched": [
+        "p0004"
+      ],
+      "mode": "semantic_cohort_llm",
+      "tool": "cohort_query",
+      "refused": false,
+      "top_dense": 0.6094,
+      "answer_preview": "Authorized semantic cohort match for role sem_scope — 1 patient(s):\n- p0004: medication=apixaban [doc_0004_2__0]; diagnosis=multiple sclerosis [doc_0004_0__0]; lesion size=4.2 cm [doc_0004_1__0]; side=right [doc_0004_0__0]; lab=creatinine 6.2 [doc_0004_1__0]; visit date=2026-07-15 [doc_0004_2__0]"
+    },
+    {
+      "question": "Which patients in my scope have a smoking-related lung disease?",
+      "expected": [
+        "p0007"
+      ],
+      "matched": [
+        "p0007"
+      ],
+      "mode": "semantic_cohort_llm",
+      "tool": "cohort_query",
+      "refused": false,
+      "top_dense": 0.6182,
+      "answer_preview": "Authorized semantic cohort match for role sem_scope — 1 patient(s):\n- p0007: medication=empagliflozin [doc_0007_2__0]; diagnosis=copd gold stage 2 [doc_0007_0__0]; lesion size=4.2 cm [doc_0007_1__0]; side=bilateral [doc_0007_0__0]; lab=hemoglobin A1c 8.8 [doc_0007_1__0]; visit date=2026-04-28 [doc_0007_2__0]"
+    },
+    {
+      "question": "Who in my scope has chronic renal failure?",
+      "expected": [
+        "p0009"
+      ],
+      "matched": [
+        "p0009"
+      ],
+      "mode": "semantic_cohort_llm",
+      "tool": "cohort_query",
+      "refused": false,
+      "top_dense": 0.6942,
+      "answer_preview": "Authorized semantic cohort match for role sem_scope — 1 patient(s):\n- p0009: medication=sevelamer [doc_0009_2__0]; diagnosis=chronic kidney disease stage 3 [doc_0009_0__0]; lesion size=3.1 cm [doc_0009_1__0]; side=left [doc_0009_0__0]; lab=creatinine 2.5 [doc_0009_1__0]; visit date=2026-03-01 [doc_0009_2__0]"
+    }
+  ],
+  "extraction": {
+    "n_chunks": 1800,
+    "n_patients": 300,
+    "missing": 0,
+    "mismatch": 0,
+    "patients_with_multiple_values": 0,
+    "missing_sample": {},
+    "mismatch_sample": {}
+  },
+  "passed": 19,
+  "total": 19,
+  "all_pass": true
+}

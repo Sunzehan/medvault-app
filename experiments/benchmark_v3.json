@@ -1,0 +1,406 @@
+{
+  "meta": {
+    "n_qa": 300,
+    "seed": 42,
+    "data": "../data_v2",
+    "index": "../index",
+    "n_notes": 1500,
+    "device": "cuda",
+    "embed_model": "BAAI/bge-small-en-v1.5",
+    "collection": "medvault_v2",
+    "n_chunks": 1800,
+    "query_prefix": "Represent this sentence for searching relevant passages: "
+  },
+  "protocol": {
+    "seed": 42,
+    "qa_sampling": "deterministic stratified sample (half diagnosis/visit, half lesion/medication)",
+    "configs_fixed_before_eval": true,
+    "test_time_selection": false,
+    "latency_scope": "single-query wall clock incl. embedding; warmup excluded; repeated block p50/p95",
+    "ci": "Wilson 95% for binary Hit@1/Hit@5",
+    "hnsw_reference": "exact brute-force cosine top-10 over all chunks"
+  },
+  "retrieval": [
+    {
+      "R@1": 0.25,
+      "R@2": 0.255,
+      "R@3": 0.6533,
+      "R@5": 0.8817,
+      "Hit@1": 0.5,
+      "Hit@3": 0.67,
+      "Hit@5": 0.9,
+      "nDCG@5": 0.64,
+      "MRR": 0.6249,
+      "Hit@1_wilson95": [
+        0.4438,
+        0.5562
+      ],
+      "Hit@5_wilson95": [
+        0.8608,
+        0.9291
+      ],
+      "n_qa": 300,
+      "config": "tfidf exact (lexical baseline)",
+      "mean_latency_ms": 0.48,
+      "latency_single_p50_ms": 0.48,
+      "latency_single_p95_ms": 0.52,
+      "mean_pool_chunks": 6.38,
+      "latency_benchmark": {
+        "n_queries": 0,
+        "repeats": 3,
+        "p50_ms": 0.48,
+        "p95_ms": 0.52,
+        "mean_ms": 0.48
+      }
+    },
+    {
+      "R@1": 0.35,
+      "R@2": 0.6183,
+      "R@3": 0.8,
+      "R@5": 0.945,
+      "Hit@1": 0.67,
+      "Hit@3": 0.9033,
+      "Hit@5": 0.99,
+      "nDCG@5": 0.7784,
+      "MRR": 0.7938,
+      "Hit@1_wilson95": [
+        0.6149,
+        0.7208
+      ],
+      "Hit@5_wilson95": [
+        0.971,
+        0.9966
+      ],
+      "n_qa": 300,
+      "mean_latency_ms": 10.15,
+      "latency_single_p50_ms": 10.5,
+      "latency_single_p95_ms": 10.85,
+      "mean_pool_chunks": 6.38,
+      "latency_benchmark": {
+        "n_queries": 50,
+        "repeats": 3,
+        "p50_ms": 9.3,
+        "p95_ms": 10.67,
+        "mean_ms": 9.49
+      },
+      "config": "dense"
+    },
+    {
+      "R@1": 0.3317,
+      "R@2": 0.7317,
+      "R@3": 0.8283,
+      "R@5": 0.93,
+      "Hit@1": 0.6633,
+      "Hit@3": 0.91,
+      "Hit@5": 0.9767,
+      "nDCG@5": 0.788,
+      "MRR": 0.7897,
+      "Hit@1_wilson95": [
+        0.6081,
+        0.7144
+      ],
+      "Hit@5_wilson95": [
+        0.9526,
+        0.9887
+      ],
+      "n_qa": 300,
+      "mean_latency_ms": 15.32,
+      "latency_single_p50_ms": 15.18,
+      "latency_single_p95_ms": 17.42,
+      "mean_pool_chunks": 6.38,
+      "latency_benchmark": {
+        "n_queries": 50,
+        "repeats": 3,
+        "p50_ms": 15.13,
+        "p95_ms": 16.28,
+        "mean_ms": 15.28
+      },
+      "config": "dense + cross-encoder top-20"
+    },
+    {
+      "R@1": 0.25,
+      "R@2": 0.4817,
+      "R@3": 0.6033,
+      "R@5": 0.8867,
+      "Hit@1": 0.5,
+      "Hit@3": 0.6767,
+      "Hit@5": 0.93,
+      "nDCG@5": 0.678,
+      "MRR": 0.6291,
+      "Hit@1_wilson95": [
+        0.4438,
+        0.5562
+      ],
+      "Hit@5_wilson95": [
+        0.8954,
+        0.9538
+      ],
+      "n_qa": 300,
+      "mean_latency_ms": 9.96,
+      "latency_single_p50_ms": 9.52,
+      "latency_single_p95_ms": 10.94,
+      "mean_pool_chunks": 6.38,
+      "latency_benchmark": {
+        "n_queries": 50,
+        "repeats": 3,
+        "p50_ms": 9.24,
+        "p95_ms": 10.68,
+        "mean_ms": 9.38
+      },
+      "config": "hybrid RRF k=60"
+    },
+    {
+      "R@1": 0.3317,
+      "R@2": 0.7317,
+      "R@3": 0.8283,
+      "R@5": 0.93,
+      "Hit@1": 0.6633,
+      "Hit@3": 0.91,
+      "Hit@5": 0.9767,
+      "nDCG@5": 0.788,
+      "MRR": 0.7897,
+      "Hit@1_wilson95": [
+        0.6081,
+        0.7144
+      ],
+      "Hit@5_wilson95": [
+        0.9526,
+        0.9887
+      ],
+      "n_qa": 300,
+      "mean_latency_ms": 14.45,
+      "latency_single_p50_ms": 13.89,
+      "latency_single_p95_ms": 16.67,
+      "mean_pool_chunks": 6.38,
+      "latency_benchmark": {
+        "n_queries": 50,
+        "repeats": 3,
+        "p50_ms": 14.08,
+        "p95_ms": 19.72,
+        "mean_ms": 14.61
+      },
+      "config": "hybrid + cross-encoder top-20"
+    },
+    {
+      "R@1": 0.35,
+      "R@2": 0.595,
+      "R@3": 0.7833,
+      "R@5": 0.9467,
+      "Hit@1": 0.6667,
+      "Hit@3": 0.9033,
+      "Hit@5": 0.9933,
+      "nDCG@5": 0.7739,
+      "MRR": 0.7925,
+      "Hit@1_wilson95": [
+        0.6115,
+        0.7176
+      ],
+      "Hit@5_wilson95": [
+        0.976,
+        0.9982
+      ],
+      "n_qa": 300,
+      "mean_latency_ms": 9.51,
+      "latency_single_p50_ms": 9.49,
+      "latency_single_p95_ms": 9.91,
+      "mean_pool_chunks": 6.38,
+      "latency_benchmark": {
+        "n_queries": 30,
+        "repeats": 1,
+        "p50_ms": 9.25,
+        "p95_ms": 9.61,
+        "mean_ms": 9.22
+      },
+      "config": "dense (no BGE query prefix)"
+    }
+  ],
+  "embedders": [
+    {
+      "embed_model": "BAAI/bge-small-en-v1.5",
+      "Hit@1": 0.67,
+      "R@1": 0.35,
+      "R@2": 0.6183,
+      "R@3": 0.8,
+      "nDCG@5": 0.7784,
+      "MRR": 0.7938,
+      "mean_latency_ms": 10.15
+    },
+    {
+      "R@1": 0.3333,
+      "R@2": 0.7017,
+      "R@3": 0.8383,
+      "R@5": 0.9517,
+      "Hit@1": 0.6567,
+      "Hit@3": 0.9133,
+      "Hit@5": 0.9833,
+      "nDCG@5": 0.7941,
+      "MRR": 0.7878,
+      "Hit@1_wilson95": [
+        0.6013,
+        0.7081
+      ],
+      "Hit@5_wilson95": [
+        0.9616,
+        0.9929
+      ],
+      "n_qa": 300,
+      "mean_latency_ms": 11.48,
+      "latency_single_p50_ms": 11.32,
+      "latency_single_p95_ms": 12.82,
+      "mean_pool_chunks": 6.38,
+      "latency_benchmark": {
+        "n_queries": 30,
+        "repeats": 1,
+        "p50_ms": 11.4,
+        "p95_ms": 12.05,
+        "mean_ms": 11.47
+      },
+      "embed_model": "BAAI/bge-base-en-v1.5"
+    }
+  ],
+  "scope_latency": [
+    {
+      "scope": "1 patient (product path)",
+      "n_timings": 40,
+      "mean_pool_chunks": 6.5,
+      "mean_hits": 4.9,
+      "p50_ms": 11.14,
+      "p95_ms": 11.96,
+      "mean_ms": 11.24
+    },
+    {
+      "scope": "50 patients (care team)",
+      "n_timings": 40,
+      "mean_pool_chunks": 305.2,
+      "mean_hits": 5.0,
+      "p50_ms": 13.67,
+      "p95_ms": 14.29,
+      "mean_ms": 13.72
+    },
+    {
+      "scope": "300 patients (all)",
+      "n_timings": 40,
+      "mean_pool_chunks": 1800.0,
+      "mean_hits": 5.0,
+      "p50_ms": 19.75,
+      "p95_ms": 21.49,
+      "mean_ms": 20.1
+    }
+  ],
+  "index_size_bytes": 6081591,
+  "shipped_index_meta": {
+    "collection": "medvault_v2",
+    "embed_model": "BAAI/bge-small-en-v1.5",
+    "n_chunks": 1800,
+    "n_docs": 1500,
+    "n_patients": 300,
+    "embed_seconds": 1.5,
+    "index_seconds": 0.9,
+    "hnsw": {
+      "space": "cosine",
+      "M": 32,
+      "construction_ef": 128,
+      "search_ef": 128
+    },
+    "pii_redacted_at_ingest": true,
+    "pii_redaction_counts": {
+      "header": 1800
+    },
+    "index_pii_scan": {
+      "ok": true,
+      "total_hits": 0,
+      "n_texts": 1800
+    }
+  },
+  "hnsw_sweep": {
+    "n_chunks": 1800,
+    "n_queries": 40,
+    "exact_reference": "brute-force cosine top-10 over all chunks",
+    "rows": [
+      {
+        "config": "m16_ef64",
+        "M": 16,
+        "construction_ef": 100,
+        "search_ef": 64,
+        "ann_recall@10": 0.86,
+        "query_p50_ms": 1.14,
+        "query_p95_ms": 1.27,
+        "build_seconds": 0.84,
+        "n_queries": 40,
+        "repeats": 3
+      },
+      {
+        "config": "m16_ef128",
+        "M": 16,
+        "construction_ef": 100,
+        "search_ef": 128,
+        "ann_recall@10": 0.8675,
+        "query_p50_ms": 1.19,
+        "query_p95_ms": 1.25,
+        "build_seconds": 0.89,
+        "n_queries": 40,
+        "repeats": 3
+      },
+      {
+        "config": "m32_ef64",
+        "M": 32,
+        "construction_ef": 128,
+        "search_ef": 64,
+        "ann_recall@10": 0.8675,
+        "query_p50_ms": 1.41,
+        "query_p95_ms": 1.56,
+        "build_seconds": 0.9,
+        "n_queries": 40,
+        "repeats": 3
+      },
+      {
+        "config": "m32_ef128_shipped",
+        "M": 32,
+        "construction_ef": 128,
+        "search_ef": 128,
+        "ann_recall@10": 0.8625,
+        "query_p50_ms": 1.27,
+        "query_p95_ms": 1.36,
+        "build_seconds": 0.87,
+        "n_queries": 40,
+        "repeats": 3
+      },
+      {
+        "config": "m32_ef256",
+        "M": 32,
+        "construction_ef": 128,
+        "search_ef": 256,
+        "ann_recall@10": 0.8675,
+        "query_p50_ms": 1.31,
+        "query_p95_ms": 2.15,
+        "build_seconds": 0.8,
+        "n_queries": 40,
+        "repeats": 3
+      },
+      {
+        "config": "m64_ef128",
+        "M": 64,
+        "construction_ef": 200,
+        "search_ef": 128,
+        "ann_recall@10": 0.885,
+        "query_p50_ms": 1.22,
+        "query_p95_ms": 1.41,
+        "build_seconds": 0.74,
+        "n_queries": 40,
+        "repeats": 3
+      },
+      {
+        "config": "m64_ef256",
+        "M": 64,
+        "construction_ef": 200,
+        "search_ef": 256,
+        "ann_recall@10": 0.865,
+        "query_p50_ms": 1.42,
+        "query_p95_ms": 1.54,
+        "build_seconds": 0.81,
+        "n_queries": 40,
+        "repeats": 3
+      }
+    ]
+  }
+}

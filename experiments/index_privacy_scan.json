@@ -1,0 +1,10 @@
+{
+  "n_texts": 1800,
+  "total_hits": 0,
+  "by_kind": {},
+  "findings": [],
+  "ok": true,
+  "collection": "medvault_v2",
+  "embed_model": "BAAI/bge-small-en-v1.5",
+  "pii_redacted_at_ingest": true
+}
