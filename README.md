@@ -2,7 +2,7 @@
 
 **Team:** Light of sun · **Track:** Healthcare & Life Sciences  
 **Competition:** Privacy-First Agentic AI — ISODS World Championship 2026  
-**Release:** v2.9.1 · **Public repository:** https://github.com/Sunzehan/medvault-app  
+**Release:** v2.9.2 · **Public repository:** https://github.com/Sunzehan/medvault-app  
 **Canonical source:** this `submission/` directory
 
 MedVault lets a care team ask questions over clinical notes and inspect the evidence, while the notes and the model stay inside the institution. Every query is scoped to the caller's patients inside the vector-store query itself, identifiers are removed before indexing, chart reads and exports leave an auditable trail, and a hash-chained audit log can be verified offline.
@@ -16,7 +16,7 @@ It is a working local product, not a slide deck: a FastAPI service, a self-conta
 ```bash
 python3 -m venv .venv && . .venv/bin/activate  # Windows: py -3 -m venv .venv; .venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip && python -m pip install -r requirements.txt
-python -m pytest tests -q                        # 126 passed, no GPU or model needed
+python -m pytest tests -q                        # 136 passed, no GPU or model needed
 ```
 
 Verified with Python 3.13.15 on Linux (A100). The shell wrappers in `scripts/` are bash; on Windows run them from Git Bash or WSL, or use the direct `python -m ...` commands. For an isolated install, `scripts/setup.sh` creates `.venv` and installs `requirements.txt`.
@@ -34,13 +34,13 @@ Verified with Python 3.13.15 on Linux (A100). The shell wrappers in `scripts/` a
 
 ```bash
 # 1) deterministic tests — no GPU, no model download (≈5 s)
-python -m pytest tests -q                         # 126 passed
+python -m pytest tests -q                         # 136 passed
 
 # 2) prove the shipped index has no residual synthetic identifiers
 python -m medvault verify-index --data data_v2 --index index
 
-# 3) real-index endpoint smoke (172 checks; uses a scratch copy of index/)
-PYTHONPATH=. python scripts/smoke_v291.py         # SMOKE_V291_PASS
+# 3) real-index endpoint smoke (178 checks; uses a scratch copy of index/)
+PYTHONPATH=. python scripts/smoke_v292.py         # SMOKE_V292_PASS
 
 # 4) start the API + six-workspace UI with role and operator auth enabled
 MEDVAULT_ROLE_KEYS='{"demo-a":"team_a","demo-b":"team_b"}' \
@@ -59,6 +59,19 @@ Suggested live sequence for a reviewer:
 6. **Privacy & audit** — verify the hash chain; as `demo-op`, open the patient access ledger and confirm `chart_view` / `notes_view` records appear alongside questions, ingests and exports.
 
 The local UI defaults to a key-less demo mode **only when no key maps are configured** and binds to `127.0.0.1`. Once any of `MEDVAULT_ROLE_KEYS`, `MEDVAULT_OPERATOR_KEYS` or `MEDVAULT_KNOWLEDGE_KEYS` is set, role endpoints fail closed without a valid role key; operator keys unlock audit/privacy views but never clinical endpoints, and knowledge keys authorize only `POST /search`.
+
+## v2.9.2 changes
+
+- **Patient-scoped chart QA is enforced.** `/ask` and the agent's `clinical_qa` path now require exactly one named or session-bound patient before retrieval; scope-wide questions such as “What is the diagnosis?” return `needs_patient` instead of mixing chunks from multiple patients. Multi-turn sessions reuse the last patient for any clinical follow-up, while cohort queries never inherit a patient by accident.
+- **Safer planner routing.** The optional LLM planner can no longer escalate an ordinary question to `list_scope`/`cohort_query`, cannot choose patient-specific tools without one in-scope patient, and never overrides deterministic allergy or Chinese chart-question routes. General dosing/guideline questions are answered with an explicit chart-only boundary instead of returning a roster.
+- **Allergy questions route to evidence, not the medication list.** Questions such as “What medications is patient p0022 allergic to?” now go through `clinical_qa` and state when no allergy is documented, instead of returning current medications as the answer.
+- **Grounded citation enforcement.** Answers with no citation or an unknown citation are withheld and replaced by deterministic cited extracts from the same authorized hits; the response records `citation_fallback` and the guard diagnostics, and the Chat UI shows an amber fallback/unverified-number badge.
+- **Cross-lingual Chinese retrieval and cohorts.** A transparent Chinese→English clinical glossary (`medvault/lexicon.py`) expands retrieval queries and cohort parsing; Chinese cohort questions such as “哪些患者有心房颤动？” now deterministically resolve the same three patients as the English query, and Chinese lab/allergy questions stay on the grounded QA path.
+- **Negation/family/allergy-aware extraction.** Runtime extraction ignores `No history of diabetes`, `Family history of colon cancer`, `Patient denies asthma`, `无青霉素过敏史`, stopped drugs and allergy mentions (`allergic to penicillin`) as patient diagnoses/current medications while retaining `Past medical history of hypertension` and `既往高血压病史`.
+- **Cited negative answers are answers, not refusals.** “Penicillin allergy is not documented [doc_0011_0__0]” is accepted as a cited chart finding; uncited “not documented” and explicit “I cannot find the answer” remain refusals.
+- **Question de-identification before LLM calls.** Direct identifiers typed into a user question are scrubbed with the registry redactor before prompts for RAG and planner/cohort LLM helper calls.
+- **Configurable OpenAI-compatible model id.** `medvault serve` now accepts `--model-name` (or `MEDVAULT_MODEL_NAME`), e.g. `--llm-url http://127.0.0.1:11436/v1 --model-name qwen2.5:3b`, instead of always sending the old Llama id.
+- **Tests and smoke:** 10 new regressions (**136 passed**); `scripts/smoke_v292.py` checks the new patient-required, allergy-route, Chinese QA/cohort and citation-fallback paths on the real index (**178/178**, `SMOKE_V292_PASS`).
 
 ## v2.9.1 changes
 
@@ -81,19 +94,19 @@ The local UI defaults to a key-less demo mode **only when no key maps are config
 - **Thread-safe local generation.** `LocalHFLLM` lazy loading and generation are serialized with an inference lock, so concurrent API calls cannot double-load the model or call the same HF model concurrently.
 - **Crash-tolerant audit reading, fail-closed appends.** A truncated/malformed audit line is reported as an `audit_line_malformed` violation instead of crashing status/audit endpoints; appending to a corrupt tail raises `AuditLogError` instead of silently restarting the chain from genesis. A valid record lacking a trailing newline is safely separated before the next append.
 - **CSP and browser hardening headers.** Responses now include a Content-Security-Policy (self-only script/style/connections, offline-safe), `Cross-Origin-Resource-Policy` and a `Permissions-Policy`.
-- **Reproducible smoke in the bundle.** `scripts/smoke_v291.py` ships with the submission and derives its base path from the repository root.
+- **Reproducible smoke in the bundle.** `scripts/smoke_v292.py` ships with the submission and derives its base path from the repository root.
 
 ## Verification snapshot
 
 | Check | Result |
 |---|---|
-| `pytest tests -q` (A100, v2.9.1) | **126 passed** (no GPU or model; adds knowledge-only fail-closed, authenticated `/examples`, consult-purpose redaction, nested audit redaction and `0600` state-file permission regressions) |
-| Real-index smoke `scripts/smoke_v291.py` | **172 / 172**, `SMOKE_V291_PASS` |
+| `pytest tests -q` (A100, v2.9.2) | **136 passed** (no GPU or model; adds patient-required chart QA, citation fallback, planner/allergy routing, negation/family/allergy extraction, question de-identification and Chinese lexicon regressions) |
+| Real-index smoke `scripts/smoke_v292.py` | **178 / 178**, `SMOKE_V292_PASS` |
 | Index privacy scan | 1,800 chunks, **0 hits**, `ok=true` |
-| Audit chain (v2.9.1 clean-copy live smoke) | hash chain valid, **0 violations** |
+| Audit chain (v2.9.2 clean-copy live smoke) | hash chain valid, **0 violations** |
 | Role/operator/knowledge auth | Operator-only and knowledge-only deployments return 403 for role endpoints; knowledge keys authorize only `/search`; role keys stay inside own scope |
-| Clean-copy verification (fresh unzip of `MedVault_submission_v2.9.1.zip`, A100) | **80 files**; `run_tests.sh` → **126 passed**; `verify-index` → `ok=true, total_hits=0`; shipped `experiments/medvault_audit_sample.jsonl` → `n=26, 0 violations`; `run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` → `LIVE_SMOKE_PASS`; real-index smoke → **172/172**, `SMOKE_V291_PASS` |
-| v2.9.1 additions | Knowledge-only fail-closed auth; constant-time key checks; consult/consent/nested audit redaction; owner-only state files; non-loopback keyless-bind refusal |
+| Clean-copy verification (fresh unzip of `MedVault_submission_v2.9.2.zip`, A100) | **81 files**; `run_tests.sh` → **136 passed**; `verify-index` → `ok=true, total_hits=0`; shipped `experiments/medvault_audit_sample.jsonl` → `n=26, 0 violations`; `run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` → `LIVE_SMOKE_PASS`; real-index smoke → **178/178**, `SMOKE_V292_PASS` |
+| v2.9.2 additions | Patient-scoped clinical QA; citation fallback; planner/allergy/Chinese routing fixes; cross-lingual lexicon; context-aware extraction; `--model-name` |
 
 Saved evidence and older release verification history remain in `experiments/`, [docs/security-evaluation.md](docs/security-evaluation.md) and [CHANGELOG.md](CHANGELOG.md).
 
@@ -103,7 +116,7 @@ Saved evidence and older release verification history remain in `experiments/`, 
 |---|---|
 | `medvault/` | Application package: scoped ChromaDB index, de-identification, runtime extraction, guards, RAG/agent pipeline, consults, consent holds, FHIR mapping, audit, FastAPI server and single-file UI |
 | `tests/` | Deterministic unit and API tests |
-| `scripts/` | Setup, index build, test/smoke/demo/benchmark wrappers, `smoke_v291.py`, Yankee Knowledge Library smoke |
+| `scripts/` | Setup, index build, test/smoke/demo/benchmark wrappers, `smoke_v292.py`, Yankee Knowledge Library smoke |
 | `data_v2/` | Synthetic corpus: 300 patients, 1,500 notes (1,800 chunks), registry and QA ground truth |
 | `index/` | Pre-built, de-identified ChromaDB collection `medvault_v2` |
 | `roles.json` | Six care teams × 50 patients |
@@ -111,7 +124,7 @@ Saved evidence and older release verification history remain in `experiments/`, 
 | `docs/` | Architecture, security evaluation, vector-DB study, Yankee integration notes, video script |
 | `writeup/` | Competition writeup (`kaggle-writeup.md`) |
 | `CHANGELOG.md` | Historical release notes and detailed verification log |
-| `MedVault_Demo.mp4` | **Legacy v1.7 recording**; still present in the submission archive/zip until the final v2.9.1 walkthrough replaces it; excluded from the clean public repository |
+| `MedVault_Demo.mp4` | **Legacy v1.7 recording**; still present in the submission archive/zip until the final v2.9.2 walkthrough replaces it; excluded from the clean public repository |
 
 ## Run and test
 
@@ -124,14 +137,14 @@ python -m medvault verify-audit --log logs/yankee_demo_audit.jsonl
 PYTHON=/path/to/venv/bin/python scripts/run_tests.sh --live    # optional live HTTP smoke
 ```
 
-Key environment variables: `MEDVAULT_ROLE_KEYS`, `MEDVAULT_OPERATOR_KEYS`, `MEDVAULT_KNOWLEDGE_KEYS`, `MEDVAULT_CONSENT_FILE`, `MEDVAULT_CONSULT_FILE`, `MEDVAULT_CORS_ORIGINS`, `MEDVAULT_MAX_BODY_BYTES`, `MEDVAULT_AUDIT_REDACT_TEXT=1`, `MEDVAULT_SEMANTIC_COHORT_LIMIT` (default 30).
+Key environment variables: `MEDVAULT_ROLE_KEYS`, `MEDVAULT_OPERATOR_KEYS`, `MEDVAULT_KNOWLEDGE_KEYS`, `MEDVAULT_CONSENT_FILE`, `MEDVAULT_CONSULT_FILE`, `MEDVAULT_CORS_ORIGINS`, `MEDVAULT_MAX_BODY_BYTES`, `MEDVAULT_AUDIT_REDACT_TEXT=1`, `MEDVAULT_MODEL_NAME`, `MEDVAULT_SEMANTIC_COHORT_LIMIT` (default 30). For an OpenAI-compatible local model, pass both `--llm-url` and `--model-name` (for example `--llm-url http://127.0.0.1:11436/v1 --model-name qwen2.5:3b`).
 
 ## Boundaries and honest claims
 
 MedVault is a research/competition prototype evaluated on a **synthetic** 300-patient corpus. It is not a validated clinical decision-support device, and its results should not be read as real-world clinical accuracy.
 
 - **De-identification is rule + registry based** (headers, known direct identifiers, labeled fields, and common English/Chinese patterns). It is not a formal HIPAA expert determination; unlabeled names, rare-disease combinations, dates and free-text quasi-identifiers can remain.
-- **Answer guard findings are diagnostics, not a proof of truth.** Unknown citations and unsupported numeric values are surfaced; the system does not perform claim-level entailment checking.
+- **Answer guard findings are diagnostics, not a proof of truth.** Unknown or missing citations trigger a deterministic extractive fallback; unsupported numeric values are surfaced to the reviewer; the system does not perform claim-level entailment checking. Chart QA requires one named or session-bound patient and does not give general medical/dosing guidance.
 - **Identity and transport.** Access is governed by static bearer keys shared at team/operator level, not per-clinician identities; the local demo server does not provide TLS, encryption at rest or production rate limiting. **Production deployment must add** a TLS-terminating reverse proxy, per-user identity (OIDC/SSO), a secrets manager with key rotation, network isolation, rate limiting, disk encryption, and external/WORM anchoring of the audit-log head hash. The built-in key-less demo mode is loopback-only and must stay disabled in any shared deployment.
 - **Audit and consent controls are application-layer.** The hash chain detects ordinary edits/reordering but cannot prevent a full rewrite without an externally pinned head; a hold pauses AI processing while retraction remains possible; enforcement assumes the application and index files are not directly tampered with.
 - **FHIR support is a bounded read-only mapping**, not a FHIR server; consult grants are bearer-style scoped access, not legal consent or emergency access.

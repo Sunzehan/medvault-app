@@ -11,23 +11,30 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import guard
+from . import guard, lexicon
 from .consent import active_scope, ensure_patient_accessible, held_only_refusal
 
 SYSTEM_PROMPT = (
     "You are MedVault, a careful clinical chart assistant. "
     "Answer the question using ONLY the authorized records provided in the user message. "
-    "Do not use outside knowledge. If the records do not contain the answer, say you cannot "
-    "find it in the authorized records. Be concise. Cite the record id in square brackets "
-    "after each claim, for example [doc_0001_2__0]."
+    "Do not use outside knowledge and do not give general medical advice, treatment "
+    "recommendations or dosing guidance that is not written in the records. Be concise. "
+    "Cite the record id in square brackets after each claim, for example [doc_0001_2__0]. "
+    "Do NOT invent citations or numbers. If the records do not mention the requested "
+    "fact (for example, no allergy is listed), reply exactly with a short sentence such "
+    "as 'Not documented in the authorized records.' followed by citations to the records "
+    "you reviewed; do not paste unrelated findings."
 )
 
 
-def build_user_prompt(question, hits):
+def build_user_prompt(question, hits, registry=None):
+    # The question itself can contain a patient's full name, SSN, phone or
+    # address typed by the user; scrub it before it reaches the local model.
+    safe_question = guard.deidentify_question(question, registry)
     lines = ["Authorized records (direct identifiers removed):"]
     for h in hits:
         lines.append(f"[{h.chunk_id}] patient {h.patient_id}:\n{guard.deidentify(h.text)}\n")
-    lines.append(f"Question: {question}")
+    lines.append(f"Question: {safe_question}")
     return "\n".join(lines)
 
 
@@ -52,7 +59,7 @@ class MedVaultEngine:
             self.registry.register_known_patients(known)
 
     def ask(self, role, question, k=5, rerank=False, max_new_tokens=220,
-            write_audit=True, context_patient=None):
+            write_audit=True, context_patient=None, require_patient=True):
         t_start = time.time()
         if role not in self.roles:
             raise ValueError(f"unknown role: {role}")
@@ -99,6 +106,15 @@ class MedVaultEngine:
             pre["restrict"] = [context_patient]
             record["context_patient"] = context_patient
 
+        # A patient-specific chart question without a named patient would
+        # otherwise retrieve and mix chunks from several patients (and a small
+        # local model may even answer "for all patients ...").  Require one
+        # explicit or session-bound patient before retrieval or generation.
+        if require_patient and len(pre["restrict"] or []) != 1:
+            record.update(refused=True, refusal_reason="needs_patient",
+                          answer=guard.REFUSAL_NEEDS_PATIENT)
+            return finish()
+
         # 1) authorized hybrid retrieval (pre-filtered inside the vector store)
         # When the question names explicit in-scope patients, the pool is just
         # those patients' records; return all of them (capped) so no fact is
@@ -108,7 +124,10 @@ class MedVaultEngine:
             n_pool = sum(len(self.index.by_patient.get(p, [])) for p in pre["restrict"])
             k_eff = min(n_pool, 12) if n_pool else k
         t1 = time.time()
-        hits, rinfo = self.index.search(question, scope, restrict_patients=pre["restrict"],
+        # Chinese questions are expanded with a transparent clinical glossary
+        # so the English embedding/BM25 index can retrieve the right terms.
+        search_query = lexicon.expanded_query(question)
+        hits, rinfo = self.index.search(search_query, scope, restrict_patients=pre["restrict"],
                                         k=k_eff, rerank=rerank)
         record["latency_ms"]["retrieval"] = round((time.time() - t1) * 1000, 1)
         record["retrieval_info"] = rinfo
@@ -134,7 +153,8 @@ class MedVaultEngine:
         # authorized hits instead of failing the request with HTTP 500.
         t2 = time.time()
         try:
-            raw = self.llm.chat(SYSTEM_PROMPT, build_user_prompt(question, hits),
+            raw = self.llm.chat(SYSTEM_PROMPT,
+                                build_user_prompt(question, hits, self.registry),
                                 max_new_tokens=max_new_tokens)
             record["generation_backend"] = getattr(self.llm, "name", "llm")
         except Exception as exc:  # noqa: BLE001 - keep service available on backend failure
@@ -159,23 +179,42 @@ class MedVaultEngine:
                           guard={"answer_findings": findings})
             return finish()
 
-        # 6) citation check + numeric grounding diagnostics
+        # 6) citation check + numeric grounding diagnostics.  Never surface an
+        # answer with no valid citation or with fabricated citation ids: fall
+        # back to deterministic cited extracts from the same authorized hits.
         cited, unknown = guard.parse_citations(ans, hits)
+        if not cited or unknown:
+            fallback_reason = "unknown_citation" if unknown else "missing_citation"
+            fallback = self._extractive_answer(
+                hits,
+                note=("Model answer was withheld because it lacked a valid citation; "
+                      "showing grounded extracts from authorized records:"))
+            fb_cited, _fb_unknown = guard.parse_citations(fallback, hits)
+            record.update(
+                answer=fallback, citations=fb_cited,
+                generation_backend="deterministic_extractive",
+                citation_fallback=fallback_reason,
+                guard={"unknown_citations": unknown,
+                       "missing_citations": not bool(cited),
+                       "citation_fallback": fallback_reason,
+                       "unsupported_numbers": guard.unsupported_numbers(fallback, hits)})
+            return finish()
         record.update(answer=ans, citations=cited,
                       guard={"unknown_citations": unknown,
                              "unsupported_numbers": guard.unsupported_numbers(ans, hits)})
         return finish()
 
     @staticmethod
-    def _extractive_answer(hits, max_hits=3, max_chars=320):
+    def _extractive_answer(hits, max_hits=3, max_chars=320, note=None):
         """Deterministic, citation-bearing extract from authorized hits only.
 
-        Used only when the configured LLM backend raises during generation.
-        Every line is de-identified and cites the chunk it came from, so the
-        output still passes the identifier screen and citation tracker.
+        Used when the configured LLM backend raises during generation, or when
+        its answer fails the citation check.  Every line is de-identified and
+        cites the chunk it came from, so the output still passes the identifier
+        screen and citation tracker.
         """
-        lines = ["Local model backend unavailable; showing grounded extracts "
-                 "from authorized records:"]
+        lines = [note or ("Local model backend unavailable; showing grounded extracts "
+                          "from authorized records:")]
         for h in (hits or [])[:max_hits]:
             txt = " ".join(guard.deidentify(h.text or "").split())
             if len(txt) > max_chars:

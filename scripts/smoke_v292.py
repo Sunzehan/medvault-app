@@ -24,7 +24,7 @@ from medvault.roles import load_roles
 from medvault.server import create_app
 
 WORK = Path(os.environ.get("MEDVAULT_SMOKE_WORK")
-            or tempfile.mkdtemp(prefix="medvault_smoke_v291_"))
+            or tempfile.mkdtemp(prefix="medvault_smoke_v292_"))
 WORK.mkdir(parents=True, exist_ok=True)
 INDEX = WORK / "index"
 if INDEX.exists():
@@ -37,7 +37,7 @@ CONSENTS = WORK / "consents.json"
 
 
 class DummyLLM:
-    name = "dummy-v291"
+    name = "dummy-v292"
 
     def chat(self, system, user, max_new_tokens=220):
         return "The patient has stage II breast carcinoma. [doc_0022_0__0]"
@@ -73,7 +73,7 @@ def check(name, cond, detail=""):
 
 
 h = c.get("/health").json()
-check("health v2.9.1", h.get("version") == "2.9.1", str(h.get("version")))
+check("health v2.9.2", h.get("version") == "2.9.2", str(h.get("version")))
 check("health secure defaults", h.get("auth_required") is True and h.get("role_auth") is True
       and h.get("operator_auth") is True
       and h.get("session_persistence") is True
@@ -129,6 +129,48 @@ sess_text = SESSIONS.read_text()
 check("disclosure facts kept out of session file", "carcinoma" not in sess_text and "breast" not in sess_text)
 s2 = SessionStore(path=str(SESSIONS))
 check("session reload", s2.ensure("sess-v20", "team_a")["last_patient"] == "p0000")
+
+# v2.9.2 clinical-QA fixes on the real 1800-chunk index (dummy LLM)
+rq = c.post("/ask", headers=ha, json={"role": "team_a", "question": "What is the diagnosis?"})
+rqj = rq.json()
+check("v2.9.2 /ask needs a named patient",
+      rq.status_code == 200 and rqj.get("refused") is True
+      and rqj.get("refusal_reason") == "needs_patient"
+      and not rqj.get("retrieved"), str(rqj.get("refusal_reason")))
+rq2 = c.post("/ask", headers=ha, json={
+    "role": "team_a", "question": "What is the diagnosis for p0000 and p0001?"})
+check("v2.9.2 /ask rejects two-patient mixing",
+      rq2.status_code == 200 and rq2.json().get("refusal_reason") == "needs_patient",
+      str(rq2.json().get("refusal_reason")))
+rag = c.post("/agent", headers=ha, json={
+    "role": "team_a", "question": "What is the diagnosis?", "session_id": "sess-v292-fresh"})
+ragj = rag.json()
+check("v2.9.2 fresh /agent chart QA needs a patient",
+      rag.status_code == 200 and ragj.get("refused") is True
+      and ragj.get("refusal_reason") == "needs_patient"
+      and ragj.get("agent", {}).get("tool") == "clinical_qa",
+      str(ragj.get("refusal_reason")))
+ra = c.post("/agent", headers=ha, json={
+    "role": "team_a", "question": "What medications is patient p0022 allergic to?"})
+raj = ra.json()
+check("v2.9.2 allergy question routes to clinical_qa",
+      ra.status_code == 200 and raj.get("agent", {}).get("tool") == "clinical_qa"
+      and "Medication recorded for patient" not in (raj.get("answer") or ""),
+      str(raj.get("agent", {}).get("tool")))
+rzh = c.post("/agent", headers=ha, json={
+    "role": "team_a", "question": "患者 p0022 的糖化血红蛋白是多少？"})
+rzhj = rzh.json()
+check("v2.9.2 Chinese lab question stays clinical_qa",
+      rzh.status_code == 200 and rzhj.get("agent", {}).get("tool") == "clinical_qa"
+      and not rzhj.get("refused"), str(rzhj.get("agent", {}).get("tool")))
+rcn = c.post("/agent", headers=ha, json={
+    "role": "team_a", "question": "哪些患者有心房颤动？"})
+rcnj = rcn.json()
+check("v2.9.2 Chinese cohort query expands to English terms",
+      rcn.status_code == 200 and rcnj.get("agent", {}).get("tool") == "cohort_query"
+      and (rcnj.get("retrieval_info") or {}).get("mode") == "cohort"
+      and (rcnj.get("retrieval_info") or {}).get("matched_patients", 0) >= 1,
+      json.dumps(rcnj.get("retrieval_info", {}))[:160])
 
 # Cohort studio on the real 1800-chunk index.
 cq = c.post("/cohort", json={"role": "team_a", "diagnosis": "breast"}, headers=ha)
@@ -380,7 +422,7 @@ check("audit anchor match", av2.get("ok") is True)
 av3 = c.get("/audit/verify", params={"expected_head": "0" * 64}, headers=ho).json()
 check("audit anchor mismatch detected", av3.get("ok") is False and any(x.get("kind") == "audit_head_mismatch" for x in av3.get("violations", [])))
 ps = c.get("/privacy/status", headers=ha).json()
-check("privacy/status role-scoped", ps.get("version") == "2.9.1"
+check("privacy/status role-scoped", ps.get("version") == "2.9.2"
       and ps.get("index_stats_scope") == "role"
       and ps.get("access_control", {}).get("mode") == "role_keys"
       and ps.get("access_control", {}).get("operator_keys") == 1
@@ -393,7 +435,7 @@ check("privacy/status role-scoped", ps.get("version") == "2.9.1"
       and ps.get("consults", {}).get("persistent") is True,
       json.dumps({"ops": ps.get("operations"), "consults": ps.get("consults")}))
 psop = c.get("/privacy/status", headers=ho).json()
-check("privacy/status operator operations", psop.get("version") == "2.9.1"
+check("privacy/status operator operations", psop.get("version") == "2.9.2"
       and psop.get("index_stats_scope") == "global"
       and psop.get("viewer", {}).get("mode") == "operator"
       and "operations" in psop
@@ -796,7 +838,7 @@ check("index_meta persists live doc high-water",
 # operator keys still unlock audit/privacy views and UI login coherence.
 op_only = TestClient(create_app(engine, agent, operator_keys={"op-only": "auditor"}))
 h_oo = op_only.get("/health").json()
-check("v2.8 operator-only health flags", h_oo.get("version") == "2.9.1"
+check("v2.8 operator-only health flags", h_oo.get("version") == "2.9.2"
       and h_oo.get("auth_required") is True and h_oo.get("role_auth") is False
       and h_oo.get("operator_auth") is True,
       json.dumps({"auth_required": h_oo.get("auth_required"),
@@ -850,13 +892,13 @@ check("v2.8 operator-only audit/metrics/consents",
       and op_only.get("/metrics", headers=hoo).status_code == 200
       and op_only.get("/consents", headers=hoo).status_code == 200)
 
-# v2.9.1: knowledge-key-only deployments fail closed for clinical/operator
+# v2.9.2: knowledge-key-only deployments fail closed for clinical/operator
 # endpoints, force the /search header fallback off, and still serve /search.
 kn_only = TestClient(create_app(engine, agent,
                                 knowledge_keys={"kn-only": "team_a"},
                                 allow_role_header=True))
 h_kn = kn_only.get("/health").json()
-check("v2.9.1 knowledge-only health flags", h_kn.get("version") == "2.9.1"
+check("v2.9.2 knowledge-only health flags", h_kn.get("version") == "2.9.2"
       and h_kn.get("auth_required") is True and h_kn.get("role_auth") is False
       and h_kn.get("operator_auth") is False and h_kn.get("knowledge_auth") is True
       and h_kn.get("knowledge_library", {}).get("role_header_allowed") is False,
@@ -876,7 +918,7 @@ kn_blocked = [
     ("get", "/metrics", {}),
     ("get", "/consents", {}),
 ]
-check("v2.9.1 knowledge-only clinical/operator routes fail closed",
+check("v2.9.2 knowledge-only clinical/operator routes fail closed",
       all(getattr(kn_only, m)(p, **kw).status_code == 403 for m, p, kw in kn_blocked)
       and all(getattr(kn_only, m)(p, headers=kn_ha, **kw).status_code == 403
               for m, p, kw in kn_blocked),
@@ -885,7 +927,7 @@ kn_search = kn_only.post("/search", headers=kn_ha,
                          json={"query": "multiple sclerosis", "top_k": 3})
 kn_header = kn_only.post("/search", headers={"X-MedVault-Role": "team_a"},
                          json={"query": "multiple sclerosis"})
-check("v2.9.1 knowledge-only /search bearer only",
+check("v2.9.2 knowledge-only /search bearer only",
       kn_search.status_code == 200 and isinstance(kn_search.json(), list)
       and bool(kn_search.json()) and kn_header.status_code == 403,
       f"bearer={kn_search.status_code} header={kn_header.status_code}")
@@ -911,11 +953,11 @@ check("v2.9.0 CSP + permissions headers",
       _csp_281[:60])
 
 av_final = c.get("/audit/verify", headers=ho).json()
-check("v2.9.1 audit chain valid", av_final.get("ok") is True and av_final.get("violations") == [],
+check("v2.9.2 audit chain valid", av_final.get("ok") is True and av_final.get("violations") == [],
       f"n={av_final.get('n')} violations={av_final.get('violations')}")
 
 print("SUMMARY", sum(1 for _, ok, _ in checks if ok), "/", len(checks))
 if not all(ok for _, ok, _ in checks):
     raise SystemExit(1)
-print("SMOKE_V291_PASS")
+print("SMOKE_V292_PASS")
 print("WORK", WORK)

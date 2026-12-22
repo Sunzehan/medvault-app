@@ -1,6 +1,6 @@
 # Demo video — final script and production record
 
-**Status:** legacy recording produced at v1.7; **not yet re-recorded for v1.8–v2.9.1 UI, auth,
+**Status:** legacy recording produced at v1.7; **not yet re-recorded for v1.8–v2.9.2 UI, auth,
 audit and product additions**
 (six top-level workspaces and seven guided demo scenarios incl. Cohort studio, Consult bridge and
 the Care timeline demo,
@@ -12,7 +12,7 @@ ledger, de-identified FHIR R4 export, FHIR R4 Bundle import preview/commit with 
 rejection and target-patient identity binding, live-note inventory with per-document retraction
 and monotonic document ids, 1 MiB request-body cap, auth-mode Sign out / switch key, operator-only
 fail-closed clinical endpoints and role-scoped privacy-status metadata isolation). File:
-`MedVault_Demo.mp4` (submission root). See `README.md` Release v2.9.1 for the current feature set;
+`MedVault_Demo.mp4` (submission root). See `README.md` Release v2.9.2 for the current feature set;
 the recording refresh remains a pending deliverable and will be recorded last.
 
 | Property | Value |

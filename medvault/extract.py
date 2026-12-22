@@ -68,12 +68,43 @@ _DX_INLINE_RXS = (
 _DX_REJECT_PREFIX = re.compile(
     r"^(?:been|had|no\b|normal\b|stable\b|mild\b|denies\b|history\b|a\s+history|"
     r"an?\s+history|the\s+following)\b", re.I)
+_DX_CN_REJECT_PREFIX = re.compile(
+    r"^(?:否认|未见|未发现|排除|不考虑|无|没有|家族史|父亲|母亲|哥哥|姐姐|弟弟|妹妹)")
+
+# Context immediately before an extracted value decides whether it is a
+# patient diagnosis.  "No history of diabetes", "denies asthma" and "family
+# history of colon cancer" are not current patient diagnoses.
+_CTX_BOUNDARY_RX = re.compile(r"[.!?;；。！？，,\n：:]")
+_DX_NEG_CTX_RX = re.compile(
+    r"\b(?:no|not|without|denies|denied|never|negative\s+for|no\s+evidence|"
+    r"ruled\s+out|free\s+of|absence\s+of)\b|否认|无|未见|未发现|排除|不考虑|没有", re.I)
+_DX_FAMILY_CTX_RX = re.compile(
+    r"\b(?:family|familial|mother|father|mom|dad|parent|brother|sister|"
+    r"sibling|grandmother|grandfather|aunt|uncle|cousin)(?:'s)?\b|"
+    r"家族史|家族|父亲|母亲|哥哥|姐姐|弟弟|妹妹|家属", re.I)
+
+
+def _clause_prefix(body, start, width=80):
+    """Text before ``start`` within the current sentence/clause."""
+    chunk = body[max(0, start - width):start]
+    parts = _CTX_BOUNDARY_RX.split(chunk)
+    return parts[-1] if parts else chunk
+
+
+def _dx_context_blocks(body, start):
+    """True when the match is negated or belongs to a family member."""
+    prefix = _clause_prefix(body, start)
+    return bool(_DX_NEG_CTX_RX.search(prefix) or _DX_FAMILY_CTX_RX.search(prefix))
 _DX_CN_LABEL_RX = re.compile(
     r"(?m)^\s*(?:初步诊断|出院诊断|入院诊断|门诊诊断|主诊断|主要诊断|诊断|诊断结果|印象)"
     r"\s*[:：]\s*(.+?)\s*$")
 _DX_CN_INLINE_RXS = (
     re.compile(r"(?:诊断为|确诊为|患有|考虑为)\s*([^，。；\n]+)"),
     re.compile(r"(?:符合|提示)\s*([^，。；\n]{2,40}?)(?:可能|表现|诊断)"),
+    # "既往高血压病史" / "曾患冠心病史" -> 高血压 / 冠心病; "否认糖尿病史"
+    # does not match because it lacks the past-history marker, and stays
+    # excluded by the context check.
+    re.compile(r"(?:既往|曾患|曾诊断|曾确诊)\s*(?:有)?\s*([^，。；\n]{2,30}?)\s*(?:病史|史)"),
 )
 
 
@@ -90,6 +121,10 @@ def _clean_diagnosis(value):
         return ""
     if _DX_REJECT_PREFIX.search(v):
         return ""
+    if _DX_CN_REJECT_PREFIX.search(v):
+        return ""
+    if re.search(r"\b(?:family|familial)\s+(?:history|hx)\b", v, re.I):
+        return ""
     if re.search(r"\b(?:stated|same|above|clinical|prior|underlying|working|"
                  r"provisional|admission|discharge)\s+diagnosis\b", v, re.I):
         return ""
@@ -104,15 +139,17 @@ def _extract_diagnoses(body):
     for m in _DX_LABEL_RX.finditer(body):
         raw = m.group(1).strip()
         for piece in re.split(r"\s*[;|；]\s*", raw):
-            if piece.strip():
+            if piece.strip() and not _dx_context_blocks(body, m.start(1)):
                 vals.append(_clean_diagnosis(piece))
     for m in _DX_CN_LABEL_RX.finditer(body):
         raw = m.group(1).strip()
         for piece in re.split(r"\s*[;|；，]\s*", raw):
-            if piece.strip():
+            if piece.strip() and not _dx_context_blocks(body, m.start(1)):
                 vals.append(_clean_diagnosis(piece))
     for rx in _DX_INLINE_RXS + _DX_CN_INLINE_RXS:
         for m in rx.finditer(body):
+            if _dx_context_blocks(body, m.start(1)):
+                continue
             vals.append(_clean_diagnosis(m.group(1)))
     return _dedupe(vals)
 
@@ -284,6 +321,9 @@ def _drugs_in_items(items, out):
             part = part.strip()
             if not part:
                 continue
+            if re.search(r"(?i)\b(?:allerg(?:y|ies|ic)|not\s+taking|stopped|"
+                         r"discontinued|held|denies|no\b)|过敏|停用|停药|否认", part):
+                continue
             m = re.match(r"([A-Za-z][A-Za-z0-9\-]{2,})", part)
             if not m:
                 m = re.match(r"(" + _DRUG_CN_TOKEN + r")(?=\s|\d|$)", part)
@@ -293,15 +333,47 @@ def _drugs_in_items(items, out):
                     out.append(v)
 
 
+_DRUG_NEG_BEFORE_RX = re.compile(
+    r"\b(?:no|not|without|denies|denied|never|discontinued|discontinue|stopped|"
+    r"stop|held|hold|off|allergic\s+to|allergy\s+to|allergies\s+to|"
+    r"intolerant\s+to|hypersensitiv\w*\s+to|prior\s+to|previously\s+took|"
+    r"previous\s+use\s+of|no\s+longer\s+(?:on|taking))\b|停用|停药|已停|过敏|无|否认|未曾",
+    re.I)
+_DRUG_BAD_AFTER_RX = re.compile(
+    r"^\s*(?:allerg(?:y|ies|ic)|hypersensitiv\w*|intolerance|过敏)"
+    r"|^\s*(?:was|were|has\s+been|is)\s+(?:discontinued|stopped|held)"
+    r"|^\s*(?:停用|停药)", re.I)
+
+
+def _drug_context_blocks(body, start, end):
+    """Reject allergy mentions and stopped/denied medications.
+
+    "Allergic to penicillin" and "penicillin allergy" are allergy facts, not
+    current medications; "discontinued atorvastatin" is no longer active.
+    """
+    prefix = _clause_prefix(body, start, width=60)
+    if _DRUG_NEG_BEFORE_RX.search(prefix):
+        return True
+    after = (body[end:end + 40] if end is not None else "")
+    # Only inspect the same clause after the drug: a later sentence such as
+    # "无青霉素过敏史" must not invalidate an earlier current medication.
+    after = _CTX_BOUNDARY_RX.split(after)[0]
+    return bool(_DRUG_BAD_AFTER_RX.search(after))
+
+
 def _extract_drugs(body):
     vals = []
     for rx in _DRUG_EXPLICIT_RXS:
         for m in rx.finditer(body):
+            if _drug_context_blocks(body, m.start(1), m.end(1)):
+                continue
             v = _valid_drug(m.group(1))
             if v:
                 vals.append(v)
     for rx in _DRUG_CN_EXPLICIT_RXS:
         for m in rx.finditer(body):
+            if _drug_context_blocks(body, m.start(1), m.end(1)):
+                continue
             v = _valid_drug(m.group(1))
             if v:
                 vals.append(v)
@@ -332,10 +404,14 @@ def _extract_drugs(body):
         _drugs_in_items(items, vals)
 
     for m in _DRUG_DOSE_RX.finditer(body):
+        if _drug_context_blocks(body, m.start(1), m.end(1)):
+            continue
         v = _valid_drug(m.group(1))
         if v:
             vals.append(v)
     for m in _DRUG_SUFFIX_RX.finditer(body):
+        if _drug_context_blocks(body, m.start(1), m.end(1)):
+            continue
         v = _valid_drug(m.group(1))
         if v:
             vals.append(v)

@@ -11,20 +11,21 @@ below. Nothing here is a measurement of a third-party clinical system.
 | Index-time de-identification | index build | strip `Patient:` header, replace registry identifiers with `[KIND_REDACTED]`, keep clinical dates | build fails if `scan_pii()` finds any residual identifier |
 | Index privacy scan | build / `verify-index` / selftest | rescan all stored texts against the registry; report kind/position/hash only | `total_hits > 0` → `ok=false` (build aborts) |
 | Scope pre-check | before retrieval | question mentions an out-of-scope patient id or full name | refuse `out_of_scope_reference`; no retrieval, no model call |
-| Agent routing | every request via `/agent` | deterministic router picks one of seven tools; runtime fields extracted from authorized text (no `facts.json`); override attempts forced to guarded QA; missing patient → `needs_patient` | structured refusal/clarification |
+| Agent routing | every request via `/agent` | deterministic router picks one of seven tools; runtime fields extracted from authorized text (no `facts.json`); override attempts forced to guarded QA; missing patient → `needs_patient`; v2.9.2 LLM planner cannot escalate to `list_scope`/`cohort_query` or override allergy/Chinese routes; chart QA requires exactly one named or session-bound patient | structured refusal/clarification |
 | Session binding | follow-up requests | session id binds to role and last in-scope patient; cross-role use → 403 | `PermissionError` / HTTP 403 |
 | Role access keys | optional (`MEDVAULT_ROLE_KEYS`) | Bearer key → role on `/ask`, `/agent`, `/ingest*`, `/patients*`, `/examples`, `/cohort`, `/consults*`, `/retrieval/compare`, `/notes/*/retract`; role field must match key; **role-scoped** on `/audit/recent`, `/audit/insights`, `/privacy/status`: only own records, free-text questions hidden, no global operations metrics; v2.8: once role or operator keys are configured, every role-scoped endpoint requires a valid role key (fail-closed); v2.9.1 extends this to any configured knowledge key map (`auth_required=true`; `/examples`, `/roles`, `/auth/me` also fail closed) | 403 missing/wrong/mismatched key, operator-only deployment or knowledge-only deployment; cross-role audit `role=` filter → 403 |
 | Operator keys | optional (`MEDVAULT_OPERATOR_KEYS`) | separate Bearer key map for global `/audit/recent` (raw questions), `/audit/insights` (any role filter), `/privacy/status` (global operations/consults), `/metrics`, `/audit/verify`, `/consents*`, `/patients/*/access-ledger`; v2.8: operator keys do **not** grant role-scoped clinical/AI access; v2.9.1 key lookup uses full-scan constant-time digest comparison | 403 for care-team or knowledge keys on operator-only endpoints; 403 missing/wrong key in auth mode; 403 for operator keys on role-scoped clinical endpoints |
 | Role-scoped privacy metadata | `GET /privacy/status` | v2.8: for care-team keys, `ingested_chunks`/`retracted_chunks`/`last_ingest_doc_id`/`last_ingest_scan`/`last_retract_doc_id` are computed from the role's own live notes and audit rows; global `index_meta.json` write metadata is never returned (`index_stats_scope: "role"`) | another team's live writes never appear in the role's privacy status; operator/demo get `index_stats_scope: "global"` |
 | Chroma `where` pre-filter | retrieval | dense (+ optional BM25) restricted to authorized patients | out-of-scope records are never candidates |
 | Evidence gate | after retrieval | no hits or best dense similarity < 0.30 | refuse `no_authorized_evidence` / `low_relevance` |
-| Prompt de-identification | before LLM | defensive re-run of `guard.deidentify()`; label records with `patient pNNNN` | identifiers never reach the LLM |
+| Prompt de-identification | before LLM | defensive re-run of `guard.deidentify()` on record text; label records with `patient pNNNN`; v2.9.2 also scrubs direct identifiers typed into the user question (`deidentify_question`) for RAG and planner/cohort helper prompts | identifiers never reach the LLM |
 | Live-ingest de-identification + scan | `POST /ingest` / CLI | role scope check, header/registry + labelled SSN/phone/DOB/MRN/address redaction, residual `scan_pii()` before embedding | out-of-scope 403; residual hit rejects note (503/ValueError), nothing indexed |
 | Dry-run ingest preview | `POST /ingest/preview` | same scope/length checks, sanitizer and residual scan; returns preview only | side-effect free: no index or audit write; 403 out-of-scope, 400 invalid |
 | Consult bridge grant | `/consults*` | issuer must hold patient in scope; target role must differ; TTL 1–1440 min; selected subset of six fields; single-display bearer code reused until expiry/revocation, stored only as SHA-256; bundle rebuilt from issuer's current scoped records before counters increment; issuer-only revoke | 400 validation, 403 wrong role/out-of-scope, 404 unknown code, 410 revoked/expired or failed rebuild (refused audit record, `redeem_count` unchanged); create/open/revoke audited; no chart copy in grant file |
-| Model refusal check | after LLM | normalise "I cannot find…" answers, citation-aware so a grounded answer with a trailing caveat is not misclassified | refuse `model_no_evidence` |
+| Model refusal check | after LLM | normalise "I cannot find…" answers, citation-aware so a grounded answer with a trailing caveat is not misclassified; v2.9.2 also accepts cited negative findings ("not documented [doc_…]") as answers while uncited negative statements remain refusals | refuse `model_no_evidence` |
+| Patient-scoped chart QA | `/ask`, `clinical_qa` | v2.9.2 requires exactly one named or session-bound in-scope patient before retrieval; missing/ambiguous patient returns `needs_patient` with no retrieval or model call | structured refusal; no cross-patient mixing |
 | Output identifier screen | after LLM | registry lookup for out-of-scope patient id, name, SSN, DOB, phone, address in the answer | refuse `blocked_out_of_scope_identifier` |
-| Citation check | after LLM | citations must match retrieved chunk ids (incl. `doc_ing_*`); unknown ids and ungrounded numbers are flagged | diagnostic fields |
+| Citation check | after LLM / before output | citations must match retrieved chunk ids (incl. `doc_ing_*`); v2.9.2 withholds answers with missing or unknown citations and returns deterministic cited extracts (`citation_fallback`); unknown ids and ungrounded numbers are surfaced as diagnostics | fallback answer + diagnostic fields |
 | Knowledge Library auth | every `/search` | Bearer key → role via `MEDVAULT_KNOWLEDGE_KEYS`; `X-MedVault-Role`/payload `role` fallback only when no role/operator/knowledge key map exists; forced off whenever any key map is configured (even if `allow_role_header=True`); v2.9.1 knowledge-only deployments fail closed on every clinical/operator route, and a key mapped to a nonexistent role is rejected | 403; no retrieval |
 | Audit + verifier | every AI/read/export/ingest request / offline | append-only JSONL with `prev_hash`/`record_hash` chain; verifier checks unknown role, unauthorized retrieved chunk, citation of non-retrieved chunk, out-of-scope identifier in answer, `audit_hash_mismatch`, `audit_chain_broken`, `audit_hash_missing`, and v2.8.1 `audit_line_malformed`; v2.8.1 chart and live-note inventory reads write metadata-only `chart_view`/`notes_view` records returned with `audit_id` | `verify-audit` reports violations; malformed tails are reported instead of crashing status views; appending to a corrupt tail raises `AuditLogError` (fail closed) |
 
@@ -130,14 +131,18 @@ in the caller's scope; the isolated YES/NO verification then removes false posit
 truncated expansion response is salvaged with a regex over complete quoted terms; if expansion
 matches no patient, the batched list-selection fallback (40 patients per batch) still runs.
 
-### Chinese support (v1.5, deterministic unit tests)
+### Chinese support (v1.5 deterministic tests; v2.9.2 lexicon + local check)
 
 `test_chinese_note_deidentify_extract_and_route` covers a Chinese note end to end without a model:
 de-identification of a Chinese name, 18-digit ID number, mobile number, date of birth, MRN and
 address; extraction of Chinese diagnosis, medication, `YYYY年M月D日` visit date, lab value, `毫米`
 threshold and `右侧` side; Chinese routing and cohort filters (`权限范围` / `授权范围`, `至少`,
-`超过`, `诊断为`, `患有`); and bilingual clarification messages. This path is unit-tested, not yet
-part of a saved live-model evaluation.
+`超过`, `诊断为`, `患有`); and bilingual clarification messages. v2.9.2 adds `medvault/lexicon.py`
+(Chinese→English retrieval/cohort expansion) and a deterministic real-index check: "哪些患者有心房
+颤动？" and "哪些患者服用恩格列净？" return the same patient sets as their English equivalents, and a
+small real Qwen2.5-3B chart-QA run on the synthetic corpus answered Chinese named-patient, lab and
+allergy questions with citations. This remains a prototype check on synthetic data, not a clinical
+validation.
 
 ### Quote-verified LLM extraction fallback (v1.5)
 
@@ -199,9 +204,9 @@ third-party system.
 
 ## 5. Unit tests and live smoke test
 
-**Current release (v2.9.1).** `pytest tests -q` → **126 passed** in <7 s, and the bundled real-index
-smoke `scripts/smoke_v291.py` → **172/172** (`SMOKE_V291_PASS`). Clean-copy verification of the
-v2.9.1 archive on A100: `run_tests.sh` → **126 passed**; `verify-index` → `ok=true, total_hits=0`
+**Current release (v2.9.2).** `pytest tests -q` → **136 passed** in <7 s, and the bundled real-index
+smoke `scripts/smoke_v292.py` → **178/178** (`SMOKE_V292_PASS`). Clean-copy verification of the
+v2.9.2 archive on A100: `run_tests.sh` → **136 passed**; `verify-index` → `ok=true, total_hits=0`
 (1800 chunks); shipped `experiments/medvault_audit_sample.jsonl` → `n=26, 0 violations`;
 `run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` → `LIVE_SMOKE_PASS`.
 The detailed per-version log at the bottom of this section is historical traceability, not the
@@ -233,6 +238,16 @@ current test count. It covers:
   `/audit/recent` redacts consult `purpose` while the operator view keeps it; `MEDVAULT_AUDIT_REDACT_TEXT=1`
   redacts nested `consult.purpose` and `consent.reason`/`consent.release_reason` while keeping
   metadata; audit/session/consent state files are created `0600` on POSIX;
+* v2.9.2 clinical-QA and privacy regressions: `/ask` refuses no-patient and two-patient chart
+  questions with `needs_patient` (no retrieval, no model call) while a session/context patient is
+  accepted only inside scope; answers with missing or unknown citations fall back to deterministic
+  cited extracts and record `citation_fallback`; allergy questions route to `clinical_qa` and avoid
+  returning the medication list; the LLM planner cannot escalate to `list_scope`/`cohort_query` or
+  override allergy routes; cited negative findings count as answers while uncited "not documented"
+  stays a refusal; extraction filters English/Chinese negation, family history and
+  allergy/stopped-medication mentions; user-question direct identifiers are redacted before prompts;
+  Chinese lexicon expansion makes Chinese cohort filters match the English catalog and keeps Chinese
+  lab questions on the grounded QA path; `/health` reports `2.9.2`;
 * quote-verified LLM extraction fallback (accepts verbatim-quoted field, rejects fabricated field);
 * Chinese note de-identification, extraction, routing, thresholds and cohort query end to end;
 * live ingest path: role scope check, header + label redaction, residual PII rejection, chunks and
@@ -244,14 +259,15 @@ current test count. It covers:
   200/400/403 and out-of-scope `[]` contract;
 * pipeline: in-scope answer cited and audited; out-of-scope question refused with **no retrieval
   and no model call**; out-of-scope identifier in a model answer blocked; model refusal normalised;
-  low relevance refused without calling the model; unknown citation flagged; unknown role raises;
+  low relevance refused without calling the model; missing/unknown citation triggers deterministic
+  fallback (with the conflicting citation id retained in guard diagnostics); unknown role raises;
 * agent: route() for all seven tools + override phrasing, summary/medications/timeline/compare/
   list_scope/cohort_query outputs, out-of-scope refusal, missing-patient clarification, clinical_qa
   delegation;
 * benchmark metric helpers (`doc_metrics`, Wilson CI, percentile);
 * audit verifier: detects unauthorized retrieval, bad citation, out-of-scope identifier, unknown
   role, and hash-chain tampering;
-* REST API: `/`, `/examples`, `/health` (v2.9.1 + 7 tools + retrieval modes + auth/operator/role_auth/
+* REST API: `/`, `/examples`, `/health` (v2.9.2 + 7 tools + retrieval modes + auth/operator/role_auth/
   knowledge_auth flags + session/audit/consult/consent flags), `/roles` (403 without auth in any
   key-auth mode, 200 for role and operator keys; knowledge-only mode 403),
   `/ask`, `/agent` (incl. session_id and `privacy_composition`), `/cohort` (filters/facets/analytics/
@@ -321,7 +337,7 @@ current test count. It covers:
 
 ### Historical verification log (v1.4–v2.9.1)
 
-Older per-version records are retained here for traceability; the current v2.9.1 baseline is
+Older per-version records are retained here for traceability; the current v2.9.2 baseline is
 summarized at the start of section 5.
 
 Live REST + UI smoke (`smoke_v14.py` on the real 1800-chunk index copy with local Llama-3-8B and

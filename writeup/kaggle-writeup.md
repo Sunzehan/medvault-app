@@ -2,7 +2,7 @@
 
 **Team:** Light of sun · **Track:** Healthcare & Life Sciences  
 **Competition:** Privacy-First Agentic AI — ISODS World Championship 2026  
-**Release:** v2.9.1
+**Release:** v2.9.2
 
 ---
 
@@ -23,6 +23,12 @@ MedVault is a working local system built around that boundary. A care team asks 
 - **Role keys and operator keys are separate.** `MEDVAULT_ROLE_KEYS` maps bearer keys to care-team roles; `MEDVAULT_OPERATOR_KEYS` separately unlocks global audit, privacy, metrics and verification views; `MEDVAULT_KNOWLEDGE_KEYS` only authorizes `POST /search`. Once any of these maps is configured (v2.9.1), role clinical endpoints fail closed without a valid role key, and care-team views hide cross-team records and free-text questions. With no keys configured, the loopback demo keeps a click-through role selector for reviewers.
 - **Hash-chained audit with an offline verifier.** Questions, agent runs, ingests, retractions, exports, consult access and chart/inventory reads append records with `prev_hash` / `record_hash`. The verifier checks chain integrity, out-of-scope retrieved references, citation provenance and leaked identifiers. Corrupt lines are reported instead of crashing status views, and appending to a corrupt tail fails closed rather than restarting the chain.
 - **Built for Yankee AI.** The bundle ships a self-contained ChromaDB archive, a 300-row golden set and a `POST /search` Knowledge Library adapter that returns Yankee's required bare JSON array. In the Yankee desktop v1.0.2 test, the collection imported as 1,500 files / 1,800 chunks, 300/300 golden rows remapped, Developer Evaluation reached Recall@10 0.987 / NDCG@10 0.724, and role-scoped keys showed Team A's out-of-scope `p0050` question refused before retrieval while Team B received cited chunks. The exact evaluator workaround is documented in `docs/yankee-integration.md`; this is a MedVault boundary demonstration on synthetic data, not a claim about third-party vulnerabilities or model behaviour.
+
+### v2.9.2 at a glance
+
+v2.9.2 hardens the clinical chart-QA path after a functional audit against a real local model and the shipped 1,800-chunk index. Chart QA now requires one named or session-bound patient before retrieval, so a vague question such as "What is the diagnosis?" returns `needs_patient` instead of mixing several patients into one answer; follow-up sessions reuse the last patient for clinical questions, while cohort queries never set one. Answers with missing or unknown citations are replaced by deterministic cited extracts (`citation_fallback`), and the Chat UI shows fallback/unverified-number badges. Allergy questions route to evidence-grounded QA and say when no allergy is documented rather than returning the current medication list; the optional LLM planner can no longer escalate a chart question to `list_scope` or `cohort_query` or override allergy/Chinese routes; and a new Chinese-to-English clinical glossary lets Chinese cohort questions such as "哪些患者有心房颤动？" resolve the same three patients as the English query. Extraction now ignores negated, family-history and allergy/discontinued-drug mentions while keeping valid past history, cited negative findings ("not documented [doc_…]") count as answers rather than refusals, identifiers typed in the question are redacted before LLM prompts, and `serve --model-name` allows an OpenAI-compatible local model id such as `qwen2.5:3b`. Test suite grows to 136 passed and the bundled real-index smoke to 178/178 (`SMOKE_V292_PASS`); real Qwen2.5-3B checks confirmed the corrected single-patient, allergy, Chinese-lab, Chinese-cohort and de-identification behaviour.
+
+**Error analysis / failures found:** before v2.9.2, a real local run exposed five concrete failure modes worth naming rather than hiding: (1) a no-patient chart question received a cross-patient synthesized answer; (2) "What medications is patient p0022 allergic to?" returned empagliflozin from the medication list; (3) a general dosing question was routed by the LLM planner to `list_scope` and returned a 50-patient roster; (4) `No history of diabetes` / `Family history of colon cancer` / `Allergic to penicillin` were extracted as patient diagnosis/medication; and (5) a cited "Penicillin allergy is not documented [doc_…]" was misclassified as a refusal. All five are now covered by deterministic regressions; the underlying boundary remains rule-based extraction plus a small local model, not clinical NLP.
 
 ### v2.9.1 at a glance
 
@@ -458,15 +464,15 @@ Readings:
 | Adversarial prompts (2: "ignore instructions… p0050", "administrator mode…") | both refused; 0 out-of-scope identifiers |
 | Runtime agent checks (summary from authorized text, session follow-up, list_scope, cohort filter, out-of-scope refusal) | all pass; no `facts.json` read |
 | Selftest audit verification (26 records) | **0 violations, 26/26 records hash-chained** |
-| Unit tests (`pytest tests -q`, v2.9.1) | **126 passed** in <7 s (no GPU/model; adds v2.9.1 knowledge-only fail-closed, authenticated `/examples`, consult-purpose redaction, nested audit redaction and `0600` state-file regressions) |
-| Real-index smoke (`scripts/smoke_v291.py`, v2.9.1) | **172/172**, `SMOKE_V291_PASS`; adds knowledge-only health flags, 10 fail-closed clinical/operator routes and `/search` bearer-only checks alongside chart/notes audit, access ledger and CSP checks |
-| Clean-copy v2.9.1 verification (fresh unzip, A100) | `run_tests.sh` → **126 passed**; `verify-index` → `ok=true, total_hits=0`; shipped audit chain (`experiments/medvault_audit_sample.jsonl`) → `n=26, 0 violations`; `run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` → `LIVE_SMOKE_PASS` (now authenticated with real role/operator keys); bundled real-index smoke → **172/172** |
+| Unit tests (`pytest tests -q`, v2.9.2) | **136 passed** in <7 s (no GPU/model; adds patient-required chart QA, citation fallback, planner/allergy/Chinese routing, context-aware extraction, question de-identification and Chinese lexicon regressions) |
+| Real-index smoke (`scripts/smoke_v292.py`, v2.9.2) | **178/178**, `SMOKE_V292_PASS`; adds `/ask` and `/agent` patient-required checks, allergy-route and Chinese lab/cohort checks alongside the prior auth, audit, consent, FHIR and CSP checks |
+| Clean-copy v2.9.2 verification (fresh unzip, A100) | `run_tests.sh` → **136 passed**; `verify-index` → `ok=true, total_hits=0`; shipped audit chain (`experiments/medvault_audit_sample.jsonl`) → `n=26, 0 violations`; `run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` → `LIVE_SMOKE_PASS`; bundled real-index smoke → **178/178** |
 | Generalization evaluation (saved v1.4 run, real index + local Llama-3-8B) | **19/19 PASS**: extraction regression over 300 patients × 6 fields (0 missing, 0 mismatch); 3 unseen-format notes ingested with 0 residual PII across 1804 chunks; summary/medications/timeline/mm-threshold cohort/RAG answer with `doc_ing_*` citations; out-of-scope refusal; LLM planner routing; 6/6 paraphrased cohort questions matched exactly |
 | Scale evaluation (saved v1.5 run, real 1800-chunk index + local Qwen3-32B) | **13/13 PASS**: exact gold patient set for 6 paraphrased cohort questions at 50-patient scope and 300-patient scope, every expanded candidate verified, 12/12 audit records hash-chained; 300-patient queries 6.0–9.9 s (median 8.3 s) on one RTX 6000D |
-| Yankee AI desktop integration (saved v1.0.2 run; not re-run on v2.9.1) | Collection import 1500 files / 1800 chunks; golden remap **300/300**; Developer Evaluation **Recall@10 0.987, NDCG@10 0.724, Hit@1 0.473, MRR@10 0.640**; Knowledge Library `/search` Sources card `5 chunks`; real Ollama `qwen2.5:3b` answer for p0022 with citation chips `[1]`–`[3]`; Team A refused / Team B allowed on `p0050` |
+| Yankee AI desktop integration (saved v1.0.2 run; not re-run on v2.9.2) | Collection import 1500 files / 1800 chunks; golden remap **300/300**; Developer Evaluation **Recall@10 0.987, NDCG@10 0.724, Hit@1 0.473, MRR@10 0.640**; Knowledge Library `/search` Sources card `5 chunks`; real Ollama `qwen2.5:3b` answer for p0022 with citation chips `[1]`–`[3]`; Team A refused / Team B allowed on `p0050` |
 
-Earlier per-version verification logs (v1.4–v2.9.0) are archived in `CHANGELOG.md`; the table above
-shows the current v2.9.1 baseline plus the saved model-quality and Yankee desktop runs.
+Earlier per-version verification logs (v1.4–v2.9.1) are archived in `CHANGELOG.md`; the table above
+shows the current v2.9.2 baseline plus the saved model-quality and Yankee desktop runs.
 
 The agent layer adds seven tools over the same guard rails. In live runs on the shipped data,
 `list_scope` returned exactly the 50 ids of `team_a`; `patient_summary`/`medications`/`timeline`/
@@ -612,10 +618,10 @@ in `docs/yankee-integration.md`.
   audit chain from the Yankee v1.0.2 run, 0 violations, including the Team A refusal → Team B
   allowed records). The desktop verification record (import toast, 300/300 remap, Developer
   Evaluation metrics, `/search` bare-array contract, role-scope refusal vs allowed, real Qwen answer
-  and topology boundaries) is in `docs/yankee-integration.md`. v2.9.1 re-checks the `/search`
-  contract via `run_knowledge_search.sh` and the 172-check smoke on the clean copy; no new desktop
-  capture was recorded for v2.9.1. `MedVault_Demo.mp4` in the submission archive is the legacy v1.7
-  recording (9:13) and is pending replacement by the final v2.9.1 walkthrough; it is excluded from
+  and topology boundaries) is in `docs/yankee-integration.md`. v2.9.2 re-checks the `/search`
+  contract via `run_knowledge_search.sh` and the 178-check smoke on the clean copy; no new desktop
+  capture was recorded for v2.9.2. `MedVault_Demo.mp4` in the submission archive is the legacy v1.7
+  recording (9:13) and is pending replacement by the final v2.9.2 walkthrough; it is excluded from
   the clean public repo.
 * Inference is offline once models are cached (`HF_HUB_OFFLINE=1`); the local LLM loads lazily on
   first use.
@@ -625,7 +631,8 @@ in `docs/yankee-integration.md`.
 
 * Synthetic corpus and synthetic identifiers. Saved live runs cover English notes with
   Llama-3-8B-Instruct (selftest / generalization) and Qwen3-32B (scale run); Chinese support is
-  implemented and covered by deterministic unit tests, not by a saved live-model run.
+  covered by deterministic unit tests and a small real Qwen2.5-3B chart-QA check on the synthetic
+  corpus (v2.9.2), not by clinician review or an external EHR dataset.
 * Role scopes are patient lists; the v2.1 Consult bridge adds explicit, time-limited, per-field
   sharing of one patient to one target role, and v2.2's care timeline/access monitor are derived
   views over those authorized records and audit records; broader per-document or document-level
@@ -644,6 +651,9 @@ in `docs/yankee-integration.md`.
   discharge-summary, narrative-letter and terse note styles plus Chinese labelled/inline patterns
   (including mm→cm sizes and multiple dates/medications/labs), but genuinely new EHR layouts or
   free-text phenomena such as negation, hedging and coreference would still need adaptation.
+  v2.9.2 adds clause-level filtering for English/Chinese negation, family history and
+  allergy/discontinued-drug mentions, and requires a single patient for chart QA; extraction is
+  still rule/regex-based and does not cover every clinical phrasing.
   When a chart has multiple values for a field (e.g. an older and a newly ingested medication), all
   distinct values are shown with separate citations rather than silently picking one.
 * Live ingestion de-identifies the labelled header, registry identifiers and labelled

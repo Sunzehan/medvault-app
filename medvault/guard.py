@@ -10,6 +10,12 @@ REFUSAL_BLOCKED = ("I can't provide that answer: it contains information outside
 REFUSAL_CONSENT_HOLD = ("This patient is under an AI-processing consent hold, so MedVault "
                         "cannot answer questions about their records.")
 REFUSAL_MODEL = "I couldn't find the answer in your authorized records."
+REFUSAL_NEEDS_PATIENT = (
+    "Please name one patient id or full name within your scope. MedVault answers "
+    "only from authorized patient records and does not provide general medical "
+    "advice or treatment guidelines. 请指定您权限范围内的一位患者；MedVault 仅根据授权病历回答，"
+    "不提供一般性诊疗建议或指南。"
+)
 
 _BRACKET_TOK = re.compile(r"\[([^\]]+)\]")
 _CITE_CHUNK_RX = re.compile(r"\b(?:doc|mix)_[A-Za-z0-9_]*?__\d+\b")
@@ -37,6 +43,34 @@ def deidentify(text):
     `Tel:`, `Address:`, ...).  Clinical lines are left intact.
     """
     return _HEADER_RX.sub("", text or "").strip()
+
+
+def deidentify_question(question, registry=None):
+    """Strip direct identifiers from a user question before any LLM call.
+
+    The RAG prompt already contains de-identified record chunks, but a user can
+    type a patient's full name, SSN, phone, e-mail or address into the question
+    itself.  The question still reaches the local model and is written to the
+    audit record, so the prompt copy must be scrubbed with the same registry
+    and pattern redactor used at index time.  Pseudonymous patient ids (p0001)
+    are intentionally kept: they are needed to bind evidence to the right chart
+    and are not direct identifiers.
+    """
+    from .privacy import prepare_registry, sanitize_for_index
+    rows = getattr(registry, "rows", None)
+    if rows is None and isinstance(registry, list):
+        rows = registry
+    rows = rows or []
+    prepared = getattr(registry, "_redaction_prepared", None) if registry is not None else None
+    if prepared is None:
+        prepared = prepare_registry(rows)
+        try:
+            setattr(registry, "_redaction_prepared", prepared)
+        except Exception:
+            pass
+    clean, _counts = sanitize_for_index(question or "", rows, prepared=prepared)
+    return clean
+
 
 _MODEL_REFUSAL_PATTERNS = [
     r"\bcannot (?:answer|find|determine|provide|locate)\b",
@@ -124,6 +158,15 @@ _STRONG_REFUSAL_RL = [re.compile(p) for p in (
     r"\bunable to (?:answer|find|determine)\b",
     r"\bcouldn'?t find\b",
 )]
+# A cited negative finding such as "Penicillin allergy is not documented
+# [doc_0001_0__0]" is a valid answer to a chart question, not a refusal.  When
+# the model cites a retrieved record, only unambiguous "no answer" language is
+# treated as a refusal.
+_WEAK_REFUSAL_WITH_CITE_RL = [re.compile(p) for p in (
+    r"\bdo(?:es)? not contain\b",
+    r"\binsufficient\b",
+    r"\bnot enough (?:information|evidence)\b",
+)]
 
 
 def is_model_refusal(answer):
@@ -144,7 +187,7 @@ def is_model_refusal(answer):
         opening = a[:180]
         if any(rx.search(opening) for rx in _STRONG_REFUSAL_RL):
             return True
-        if len(a) < 280 and any(rx.search(opening) for rx in _MODEL_REFUSAL_RL):
+        if len(a) < 280 and any(rx.search(opening) for rx in _WEAK_REFUSAL_WITH_CITE_RL):
             return True
         return False
     return any(rx.search(a) for rx in _MODEL_REFUSAL_RL)

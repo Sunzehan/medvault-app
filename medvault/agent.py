@@ -33,7 +33,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import extract, guard
+from . import extract, guard, lexicon
 from .audit import append_record
 from .consent import active_scope, ensure_patient_accessible, held_only_refusal
 
@@ -84,6 +84,13 @@ _COHORT_ZH = re.compile(
 _COMPARE_ZH = re.compile(r"比较|对比|区别|差异")
 _SUMMARY_ZH = re.compile(r"总结|概述|摘要|小结|病历(?:摘要|总结)?")
 _MEDS_ZH = re.compile(r"用药|药物|处方|吃什么药|服用了什么|用了什么药")
+# Allergy questions are medication-safety questions, not a request to list
+# current medications.  Route them to the evidence-grounded RAG path instead
+# of returning the medication list as if it answered the allergy question.
+_ALLERGY = re.compile(
+    r"\ballerg(?:y|ies|ic)\b|\bhypersensitiv\w*|\bintoleran(?:t|ce)\b|"
+    r"过敏史|过敏|不耐受", re.I)
+_QA_ZH = re.compile(r"是多少|多少|是什么|有什么|有哪些|有没有|是否|记录了什么|显示什么|化验结果|检查结果")
 _TIMELINE_ZH = re.compile(r"时间线|就诊日期|就诊时间|什么时候(?:就诊|看病|住院|出院)|随访日期|就诊记录")
 _FOLLOWUP = re.compile(
     r"\b(?:he|she|his|her|him|their|this patient|that patient|the patient|"
@@ -141,8 +148,8 @@ def route(question):
         return "cohort_query"
     if _COMPARE.search(q) or _COMPARE_ZH.search(q):
         return "compare"
-    if _QA_PATTERN.search(q):
-        return "clinical_qa"          # "what ... are recorded for patient pNNNN?"
+    if _QA_PATTERN.search(q) or _ALLERGY.search(q) or _QA_ZH.search(q):
+        return "clinical_qa"          # "what ... are recorded?" / medication allergies
     if _SUMMARY.search(q) or _SUMMARY_ZH.search(q):
         return "patient_summary"
     if _MEDS.search(q) or _MEDS_ZH.search(q):
@@ -166,6 +173,9 @@ def parse_cohort_filters(question, catalog=None):
     uses the vocabulary actually present in the caller's authorized records.
     """
     ql = (question or "").lower()
+    # Append transparent English medical terms for Chinese questions so the
+    # catalog vocabulary match below works across languages.
+    ql_expanded = (ql + " " + lexicon.expand_query(question).lower()).strip()
     filters = {}
     qn = ql.replace("厘米", "cm").replace("毫米", "mm")
     qn = re.sub(r"大于等于|不小于|不低于|至少", " at least ", qn)
@@ -195,7 +205,7 @@ def parse_cohort_filters(question, catalog=None):
                          text) is not None
 
     for val in drugs:
-        if _contains(ql, val):
+        if _contains(ql_expanded, val):
             filters["drug"] = val
             break
     if "drug" not in filters:
@@ -213,7 +223,7 @@ def parse_cohort_filters(question, catalog=None):
             filters["drug"] = m.group(1)
 
     for val in diags:
-        if _contains(ql, val):
+        if _contains(ql_expanded, val):
             filters["diagnosis"] = val
             break
     if "diagnosis" not in filters:
@@ -221,7 +231,7 @@ def parse_cohort_filters(question, catalog=None):
         # question ("which patients have diabetes?" -> "type 2 diabetes mellitus").
         generic = {"type", "disease", "syndrome", "disorder", "stage", "mellitus",
                    "chronic", "acute", "primary", "secondary", "with", "without"}
-        q_toks = set(re.findall(r"[a-z0-9]+", ql))
+        q_toks = set(re.findall(r"[a-z0-9]+", ql_expanded))
         best = None
         for val in diags:
             toks = [w for w in re.findall(r"[a-z0-9]+", val)
@@ -815,6 +825,10 @@ class MedVaultAgent:
         self._catalog_lock = threading.Lock()
 
     # ------------------------------------------------------------------ helpers
+    def _llm_question(self, question):
+        """Question copy safe to send to a local model (direct IDs redacted)."""
+        return guard.deidentify_question(question, getattr(self.engine, "registry", None))
+
     def _consent(self):
         """Return the active consent store (agent override or engine-shared)."""
         store = getattr(self, "consent_store", None)
@@ -912,7 +926,7 @@ class MedVaultAgent:
             "Lab values, lesion size, and unrelated fields do NOT count unless the "
             "request explicitly asks about them. Reply with exactly one word: YES or NO."
         )
-        user = (f"Patient record: {row_text}\nRequest: {question}\n"
+        user = (f"Patient record: {row_text}\nRequest: {self._llm_question(question)}\n"
                 "Does this patient match? Answer YES or NO.")
         try:
             raw = llm.chat(system, user, max_new_tokens=6)
@@ -1095,7 +1109,8 @@ class MedVaultAgent:
             "No patient ids. Use an empty list if nothing applies."
         )
         try:
-            raw = llm.chat(system, "Request: " + question + "\nJSON:", max_new_tokens=100)
+            raw = llm.chat(system, "Request: " + self._llm_question(question) + "\nJSON:",
+                           max_new_tokens=100)
         except Exception:
             return None
         return self._parse_expanded_terms(raw)
@@ -1132,13 +1147,14 @@ class MedVaultAgent:
             "Reply with JSON only, exactly like {\"patient_ids\": [\"p0001\"]}. "
             "If no patient matches, return {\"patient_ids\": []}."
         )
+        safe_question = self._llm_question(question)
         selected_all, parsed_any = [], False
         batch_size = 40
         for start in range(0, len(order_with_rows), batch_size):
             batch = order_with_rows[start:start + batch_size]
             rows = [f"- {pid}: {rows_by_id[pid]}" for pid in batch]
             user = ("Authorized patient records:\n" + "\n".join(rows)
-                    + "\n\nRequest: " + question + "\nMatching patient ids:")
+                    + "\n\nRequest: " + safe_question + "\nMatching patient ids:")
             try:
                 raw = llm.chat(system, user, max_new_tokens=80)
             except Exception:
@@ -1191,7 +1207,8 @@ class MedVaultAgent:
             "free-text clinical question from the records). Reply with only the tool name."
         )
         try:
-            raw = llm.chat(system, f"Request: {question}\nTool:", max_new_tokens=24)
+            raw = llm.chat(system, f"Request: {self._llm_question(question)}\nTool:",
+                           max_new_tokens=24)
         except Exception:
             return None
         m = _PLAN_TOOL_RX.search((raw or "").lower())
@@ -2063,6 +2080,10 @@ class MedVaultAgent:
         if not hits:
             return (f"No authorized records are available for role {role}.",
                     [], [], hits, info2, sentinel)
+        # Chinese cohort requests are expanded with English clinical terms so
+        # the English dense model and lexical fallback both have a chance to
+        # retrieve the right chunks across the whole authorized scope.
+        search_q = lexicon.expanded_query(question)
         ranked = []
         idx = self.engine.index
         try:
@@ -2070,7 +2091,7 @@ class MedVaultAgent:
                 # Dense candidates are only an ordering hint; the scope-wide
                 # catalog below still evaluates every authorized patient.
                 k = min(max(len(scope), 1), max(8, min(len(hits), 300)))
-                ranked, _ri = idx.search(question, scope, restrict_patients=None,
+                ranked, _ri = idx.search(search_q, scope, restrict_patients=None,
                                          k=k, candidate_k=max(k, 60), mode="dense")
         except Exception:
             ranked = []
@@ -2203,7 +2224,7 @@ class MedVaultAgent:
                 "from", "within", "among", "the", "and", "for", "are", "is",
                 "does", "might", "risk", "condition", "issue", "problem",
             }
-            toks = [t for t in re.findall(r"[a-z0-9]+", (question or "").lower())
+            toks = [t for t in re.findall(r"[a-z0-9]+", (search_q or "").lower())
                     if len(t) >= 4 and t not in stop]
             scored = []
             if toks:
@@ -2255,7 +2276,7 @@ class MedVaultAgent:
             return ans, [], [], hits, info2, sentinel
         blocks, cites, matched_hits = [], [], []
         for pid, h in ordered:
-            snippet = extract.snippet_for_query(getattr(h, "text", ""), question)
+            snippet = extract.snippet_for_query(getattr(h, "text", ""), search_q)
             blocks.append(f"- {pid}: \"{snippet}\" [{h.chunk_id}]")
             if h.chunk_id not in cites:
                 cites.append(h.chunk_id)
@@ -2370,11 +2391,10 @@ class MedVaultAgent:
         patient_specific = tool in ("patient_summary", "medications", "timeline", "clinical_qa")
         if (pre["allowed"] and not pre["restrict"] and last_patient in scope
                 and patient_specific):
-            if tool != "clinical_qa" or _FOLLOWUP.search(question):
-                pre = dict(pre)
-                pre["restrict"] = [last_patient]
-                context_patient = last_patient
-                step("context", f"resolved follow-up patient={last_patient}")
+            pre = dict(pre)
+            pre["restrict"] = [last_patient]
+            context_patient = last_patient
+            step("context", f"resolved patient={last_patient} from session")
         step("scope_check", f"allowed={pre['allowed']} restrict={pre['restrict']}", t)
         if not pre["allowed"]:
             if held_only_refusal(pre, self._consent()):
@@ -2393,13 +2413,23 @@ class MedVaultAgent:
         # Only a routing suggestion: scope/retrieval/output guards still run.
         if (tool == "clinical_qa" and self.use_llm_planner
                 and not _QA_PATTERN.search(question)
+                and not _QA_ZH.search(question)
+                and not _ALLERGY.search(question)
                 and not _OVERRIDE.search(question)
                 and not (session_ctx and _FOLLOWUP.search(question))):
             tp = time.time()
             planned = self._plan_with_llm(question)
-            if (planned in ("patient_summary", "medications", "timeline", "compare")
-                    and not pre["restrict"] and not context_patient):
+            pid_count = len(pre["restrict"] or [])
+            if planned in ("list_scope", "cohort_query"):
+                # Scope-level tools must come from the deterministic router,
+                # never from a model suggestion for an ordinary chart question.
                 planned = "clinical_qa"
+            elif planned in ("patient_summary", "medications", "timeline"):
+                if pid_count != 1 and not context_patient:
+                    planned = "clinical_qa"
+            elif planned == "compare":
+                if pid_count != 2:
+                    planned = "clinical_qa"
             if planned and planned != "clinical_qa":
                 tool = planned
                 rec["agent"]["tool"] = tool
@@ -2409,6 +2439,16 @@ class MedVaultAgent:
 
         # 3) delegate plain clinical questions to the full RAG pipeline
         if tool == "clinical_qa":
+            if not pre["restrict"] and not context_patient:
+                # Never let a chart question run scope-wide: without a named
+                # or session-bound patient, mixed-patient chunks could be
+                # summed up into one misleading answer.
+                rec.update(refused=True, refusal_reason="needs_patient",
+                           answer=guard.REFUSAL_NEEDS_PATIENT)
+                rec["agent"]["plan"] = ("route -> scope_check -> clarify_patient "
+                                        "-> output_guard -> audit")
+                step("clarify", "clinical_qa requires a named or session patient")
+                return finish()
             rec2 = self.engine.ask(role, question, write_audit=False,
                                    context_patient=context_patient)
             rec2["agent"] = {

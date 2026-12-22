@@ -368,13 +368,16 @@ def test_pipeline_low_relevance_refuses_without_calling_llm(tmp_path):
     assert llm.calls == []
 
 
-def test_pipeline_unknown_citation_flagged(tmp_path):
+def test_pipeline_unknown_citation_falls_back_to_grounded_extract(tmp_path):
     engine, index, llm, registry, roles, audit_path = make_engine(
         tmp_path, reply="The diagnosis is multiple sclerosis [doc_9999_9__0].")
     rec = engine.ask("team_a", "What is the diagnosis for patient p0001?")
     assert not rec["refused"]
+    assert rec["citation_fallback"] == "unknown_citation"
+    assert rec["generation_backend"] == "deterministic_extractive"
     assert rec["guard"]["unknown_citations"] == ["doc_9999_9__0"]
-    assert rec["citations"] == []
+    assert rec["citations"] == ["doc_0001_0__0"]
+    assert "tofacitinib" in rec["answer"].lower()
 
 
 def test_pipeline_unknown_role_raises(tmp_path):
@@ -677,7 +680,7 @@ def test_rest_knowledge_endpoint_bearer_and_role_header(tmp_path):
     client = TestClient(create_app(engine, MedVaultAgent(engine, facts=FACTS),
                                    knowledge_keys={"secret-a": "team_a"}))
     h = client.get("/health").json()
-    assert h["version"] == "2.9.1" and h["knowledge_library"]["endpoint"] == "/search"
+    assert h["version"] == "2.9.2" and h["knowledge_library"]["endpoint"] == "/search"
     assert {"dense", "hybrid", "bm25"} <= set(h["retrieval_modes"])
     payload = {"query": "What is the diagnosis for patient p0001?", "top_k": 2}
     assert client.post("/search", json=payload).status_code == 403
@@ -885,7 +888,7 @@ def test_rest_role_key_auth_session_and_ingest(tmp_path):
         role_keys={"secret-a": "team_a", "secret-b": "team_b"},
         operator_keys={"op-secret": "auditor"}))
     h = client.get("/health").json()
-    assert h["version"] == "2.9.1" and h["auth_required"] is True
+    assert h["version"] == "2.9.2" and h["auth_required"] is True
     assert h["role_auth"] is True
     assert h["operator_auth"] is True
     assert client.get("/auth/me", headers={"Authorization": "Bearer wrong"}).status_code == 403
@@ -1526,7 +1529,7 @@ def test_rest_audit_filters_console_details_and_privacy_status(tmp_path):
         "endpoint": "agent", "limit": 100}).json()["n_matched"] >= 1
 
     ps = client.get("/privacy/status").json()
-    assert ps["version"] == "2.9.1"
+    assert ps["version"] == "2.9.2"
     ac = ps["access_control"]
     assert ac["mode"] == "role_header"
     assert {r["role"] for r in ac["bound_roles"]} == {"team_a", "team_b"}
@@ -3142,7 +3145,7 @@ def test_patient_notes_inventory_and_request_body_limit(tmp_path):
                                     role_keys={"ka": "team_a"},
                                     max_body_bytes=800))
     lh = limited.get("/health").json()
-    assert lh["version"] == "2.9.1" and lh["limits"]["max_body_bytes"] == 800
+    assert lh["version"] == "2.9.2" and lh["limits"]["max_body_bytes"] == 800
     big = limited.post("/ask", headers=ha, json={
         "role": "team_a", "question": "x" * 1200})
     assert big.status_code == 413 and "too large" in big.json()["detail"]
@@ -3322,7 +3325,7 @@ def test_operator_only_auth_fails_closed_for_role_endpoints(tmp_path):
     ho = {"Authorization": "Bearer op"}
 
     h = client.get("/health").json()
-    assert h["version"] == "2.9.1"
+    assert h["version"] == "2.9.2"
     assert h["auth_required"] is True
     assert h["role_auth"] is False and h["operator_auth"] is True
 
@@ -3372,7 +3375,7 @@ def test_operator_only_auth_fails_closed_for_role_endpoints(tmp_path):
     ps = client.get("/privacy/status", headers=ho)
     assert ps.status_code == 200
     psj = ps.json()
-    assert psj["version"] == "2.9.1"
+    assert psj["version"] == "2.9.2"
     ac = psj["access_control"]
     assert ac["mode"] == "operator_keys" and ac["operator_keys"] == 1
     assert ac["scope"] == "operator"
@@ -4106,3 +4109,169 @@ def test_cli_refuses_keyless_non_loopback_bind():
     assert _is_loopback_host("127.0.0.1") and _is_loopback_host("localhost")
     assert _is_loopback_host("::1")
     assert not _is_loopback_host("0.0.0.0") and not _is_loopback_host("192.168.1.10")
+
+
+# --------------------------------------------------- v2.9.2 chart-QA fixes
+
+def test_pipeline_missing_citation_falls_back_to_grounded_extract(tmp_path):
+    engine, index, llm, registry, roles, audit_path = make_engine(
+        tmp_path, reply="The diagnosis is multiple sclerosis.")
+    rec = engine.ask("team_a", "What is the diagnosis for patient p0001?")
+    assert not rec["refused"]
+    assert rec["citation_fallback"] == "missing_citation"
+    assert rec["generation_backend"] == "deterministic_extractive"
+    assert rec["citations"] == ["doc_0001_0__0"]
+    assert "grounded extracts" in rec["answer"]
+
+
+def test_pipeline_requires_one_named_or_context_patient(tmp_path):
+    engine, index, llm, registry, roles, audit_path = make_engine(tmp_path)
+    rec = engine.ask("team_a", "What is the diagnosis?")
+    assert rec["refused"] and rec["refusal_reason"] == "needs_patient"
+    assert rec["answer"] == guard.REFUSAL_NEEDS_PATIENT
+    assert rec["retrieved"] == [] and index.calls == [] and llm.calls == []
+    # two explicit patients are not a single-patient chart question
+    two = engine.ask("team_a", "What is the diagnosis for p0001 and p0003?")
+    assert two["refused"] and two["refusal_reason"] == "needs_patient"
+    # a session patient resolves the otherwise missing patient
+    ok = engine.ask("team_a", "What is the diagnosis?", context_patient="p0001")
+    assert not ok["refused"] and index.calls[-1]["restrict"] == ["p0001"]
+    # a context patient outside the role scope is never accepted
+    bad = engine.ask("team_a", "What is the diagnosis?", context_patient="p0002")
+    assert bad["refused"] and bad["refusal_reason"] == "needs_patient"
+
+
+def test_pipeline_deidentifies_user_question_before_llm(tmp_path):
+    engine, index, llm, registry, roles, audit_path = make_engine(tmp_path)
+    rec = engine.ask(
+        "team_a",
+        "What is the diagnosis for patient p0001, Alice A. Alpha (SSN 111-11-1111)?")
+    assert not rec["refused"]
+    sent = llm.calls[-1]["user"]
+    assert "Alice A. Alpha" not in sent and "111-11-1111" not in sent
+    assert "p0001" in sent
+
+
+def test_guard_negative_cited_answer_is_not_refusal():
+    assert not guard.is_model_refusal(
+        "Penicillin allergy is not documented [doc_0001_0__0].")
+    assert not guard.is_model_refusal(
+        "The patient has no documented penicillin allergy [doc_0001_0__0].")
+    # without a citation, the same negative statement is still a refusal
+    assert guard.is_model_refusal("Penicillin allergy is not documented.")
+    assert guard.is_model_refusal(
+        "I cannot find the answer in the authorized records [doc_0001_0__0].")
+
+
+def test_extract_negation_family_and_allergy_context():
+    vals = extract_values(
+        "No history of diabetes. Family history of colon cancer. "
+        "Past medical history of hypertension. Patient denies asthma. "
+        "Started on metformin 500 mg daily. Discontinued aspirin. "
+        "Allergic to penicillin.")
+    dx, drugs = vals["diagnosis"], vals["drug"]
+    assert "hypertension" in dx
+    assert "diabetes" not in dx and "colon cancer" not in dx and "asthma" not in dx
+    assert "metformin" in drugs
+    assert "penicillin" not in drugs and "aspirin" not in drugs
+
+    cn = extract_values(
+        "否认糖尿病史。家族史：结肠癌。既往高血压病史。"
+        "目前服用二甲双胍 500mg 每日两次。无青霉素过敏史。")
+    assert "高血压" in cn["diagnosis"]
+    assert "糖尿病" not in cn["diagnosis"] and "结肠癌" not in cn["diagnosis"]
+    assert "二甲双胍" in cn["drug"] and "青霉素" not in cn["drug"]
+
+
+def test_allergy_questions_route_to_clinical_qa():
+    assert route("What medications is patient p0022 allergic to?") == "clinical_qa"
+    assert route("患者 p0022 对什么药物过敏？") == "clinical_qa"
+    assert route("Does the patient have any drug allergies?") == "clinical_qa"
+    assert route("患者 p0022 的糖化血红蛋白是多少？") == "clinical_qa"
+
+
+def test_llm_planner_does_not_override_allergy_clinical_qa(tmp_path):
+    class AllergyLLM:
+        name = "allergy-fake"
+
+        def __init__(self):
+            self.calls = []
+
+        def chat(self, system, user, max_new_tokens=220):
+            self.calls.append({"system": system, "user": user})
+            if "You route requests" in system:
+                return "medications"
+            return "No drug allergy is documented [doc_0001_0__0]."
+
+    hits = [Hit("doc_0001_0__0", "doc_0001_0", "p0001", CHUNK_1, dense=0.80, rrf=0.03)]
+    engine = MedVaultEngine(FakeIndex(hits), AllergyLLM(), {"team_a": {"p0001"}},
+                            RegistryIndex(REGISTRY_ROWS),
+                            audit_path=str(tmp_path / "audit.jsonl"))
+    agent = MedVaultAgent(engine, use_llm_planner=True)
+    rec = agent.run("team_a", "What medications is patient p0001 allergic to?")
+    assert rec["agent"]["tool"] == "clinical_qa"
+    assert not rec["refused"]
+    assert all("You route requests" not in c["system"] for c in engine.llm.calls)
+
+
+def test_llm_planner_cannot_escalate_to_roster_or_patient_tools(tmp_path):
+    class PlannerLLM:
+        name = "planner-fake"
+
+        def __init__(self):
+            self.calls = []
+
+        def chat(self, system, user, max_new_tokens=220):
+            self.calls.append({"system": system, "user": user})
+            if "You route requests" in system:
+                return "list_scope"
+            return "unused"
+
+    hits = [Hit("doc_0001_0__0", "doc_0001_0", "p0001", CHUNK_1, dense=0.80, rrf=0.03)]
+    engine = MedVaultEngine(FakeIndex(hits), PlannerLLM(), {"team_a": {"p0001"}},
+                            RegistryIndex(REGISTRY_ROWS),
+                            audit_path=str(tmp_path / "audit.jsonl"))
+    agent = MedVaultAgent(engine, use_llm_planner=True)
+    rec = agent.run("team_a", "What is the recommended starting dose of empagliflozin?")
+    assert rec["agent"]["tool"] == "clinical_qa"
+    assert rec["refused"] and rec["refusal_reason"] == "needs_patient"
+    assert "p0001" not in rec["answer"] and "50" not in rec["answer"]
+
+
+def test_session_context_patient_reused_for_clinical_qa(tmp_path):
+    engine, index, llm, registry, roles, audit_path = make_engine(tmp_path)
+    sessions = SessionStore(path=None)
+    agent = MedVaultAgent(engine, use_llm_planner=False, use_llm_semantic=False)
+    first = agent.run("team_a", "Summarize patient p0001", session_id="s-ctx",
+                      sessions=sessions)
+    assert not first["refused"]
+    rec = agent.run("team_a", "Are there any documented drug allergies?",
+                    session_id="s-ctx", sessions=sessions)
+    assert rec["agent"]["tool"] == "clinical_qa"
+    assert rec["agent"]["context_patient"] == "p0001"
+    assert not rec["refused"]
+    assert index.calls[-1]["restrict"] == ["p0001"]
+
+
+def test_chinese_query_expansion_and_cohort_parsing(tmp_path):
+    from medvault import lexicon
+    assert "atrial fibrillation" in lexicon.expanded_query("哪些患者有心房颤动？")
+    assert "empagliflozin" in lexicon.expanded_query("哪些患者服用恩格列净？")
+    assert "type 2 diabetes with nephropathy" in lexicon.expanded_query("哪些患者有糖尿病？")
+    assert lexicon.expanded_query(
+        "Which patients have atrial fibrillation?") == "Which patients have atrial fibrillation?"
+
+    catalog = {
+        "p0001": {"diagnosis": [{"value": "atrial fibrillation"}],
+                  "drug": [{"value": "apixaban"}]},
+        "p0003": {"diagnosis": [{"value": "COPD GOLD stage 2"}],
+                  "drug": [{"value": "empagliflozin"}]},
+    }
+    assert parse_cohort_filters("哪些患者有心房颤动？", catalog)["diagnosis"] == "atrial fibrillation"
+    assert parse_cohort_filters("哪些患者服用恩格列净？", catalog)["drug"] == "empagliflozin"
+
+    # Chinese clinical questions expand the index query without rewriting it
+    engine, index, llm, registry, roles, audit_path = make_engine(tmp_path)
+    engine.ask("team_a", "患者 p0001 的诊断是什么？")
+    q = index.calls[-1]["question"]
+    assert "患者 p0001 的诊断是什么？" in q and "diagnosis" in q

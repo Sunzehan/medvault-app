@@ -59,7 +59,7 @@ def _load_engine(args, llm_url=None, default_model_name="medvault-llama3-8b"):
     registry = RegistryIndex(load_registry(args.data))
     index = MedVaultIndex(args.index)
     if llm_url:
-        llm = OpenAICompatLLM(llm_url, model=default_model_name)
+        llm = OpenAICompatLLM(llm_url, model=getattr(args, "model_name", None) or default_model_name)
     else:
         llm = LocalHFLLM(getattr(args, "model", "llama"))
     audit = None if getattr(args, "no_audit", False) else args.audit_log
@@ -291,6 +291,9 @@ def main(argv=None):
     p.add_argument("--llm-url", default=os.environ.get("MEDVAULT_LLM_URL", ""),
                    help="OpenAI-compatible endpoint; empty (default) => in-process local HF model")
     p.add_argument("--model", default="llama", help="local HF model key: llama|qwen|qwen3|qwen32")
+    p.add_argument("--model-name",
+                   default=os.environ.get("MEDVAULT_MODEL_NAME", "medvault-llama3-8b"),
+                   help="model id sent to the OpenAI-compatible endpoint (e.g. qwen2.5:3b)")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--session-file", default="",

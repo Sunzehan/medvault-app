@@ -4,7 +4,56 @@ This file preserves the detailed release-by-release notes and verification log f
 
 ---
 
-# v2.9.1 (current)
+# v2.9.2 (current)
+
+- **Patient-scoped chart QA:** `/ask` and `clinical_qa` now require exactly one named or
+  session-bound patient before retrieval. A scope-wide question ("What is the diagnosis?") returns
+  `needs_patient` with no retrieval or model call instead of mixing chunks from several patients;
+  sessions reuse the last patient for clinical follow-ups, while cohort queries never set a patient.
+- **Grounded answer enforcement:** answers with missing or unknown citations are withheld and
+  replaced by deterministic cited extracts from the same authorized hits; responses carry
+  `citation_fallback` (`missing_citation` / `unknown_citation`) and guard diagnostics, and the Chat UI
+  adds an amber citation-fallback badge plus an unverified-numbers badge when applicable.
+- **Safer LLM planner and allergy routing:** the optional planner cannot route an ordinary chart
+  question to `list_scope` / `cohort_query`, cannot pick patient-specific tools without one in-scope
+  patient (or `compare` without two), and never overrides deterministic allergy or Chinese
+  chart-question routes. Allergy questions route to `clinical_qa`, so "What medications is patient
+  p0022 allergic to?" answers "Not documented in the authorized records" instead of returning the
+  medication list.
+- **Cross-lingual Chinese retrieval:** new `medvault/lexicon.py` (transparent Chinese-to-English
+  clinical glossary) expands retrieval queries and cohort filter parsing. Chinese cohort questions
+  such as "哪些患者有心房颤动？" now deterministically resolve the same three team-A patients
+  (p0015, p0019, p0032) as the English question; "哪些患者服用恩格列净？" resolves five; Chinese
+  lab questions such as "患者 p0022 的糖化血红蛋白是多少？" stay on `clinical_qa`.
+- **Context-aware extraction:** runtime extraction rejects negated, family-history and
+  allergy/discontinued-medication mentions (`No history of diabetes`, `Family history of colon
+  cancer`, `Patient denies asthma`, `Allergic to penicillin`, `Discontinued aspirin`,
+  `无青霉素过敏史`) while preserving valid past history (`Past medical history of hypertension`,
+  `既往高血压病史`).
+- **Cited negative findings are answers:** a cited "Penicillin allergy is not documented
+  [doc_0001_0__0]" is accepted; uncited "not documented" and explicit "I cannot find the answer"
+  remain refusals.
+- **Question de-identification before LLM calls:** direct identifiers in a user question are
+  redacted with the registry-aware redactor for RAG prompts and planner/cohort helper prompts;
+  pseudonymous patient ids stay visible for evidence binding.
+- **OpenAI-compatible model name:** `medvault serve` accepts `--model-name` / `MEDVAULT_MODEL_NAME`
+  (default `medvault-llama3-8b`), so a local Ollama endpoint can be used with
+  `--llm-url http://127.0.0.1:11436/v1 --model-name qwen2.5:3b`. With no model available the labeled
+  extractive fallback still applies; this is a chart assistant, not general medical advice.
+- **Tests and validation:** 10 new regressions (**136 passed**, A100). `scripts/smoke_v291.py`
+  renamed to `scripts/smoke_v292.py` with 6 new real-index checks (**178/178**,
+  `SMOKE_V292_PASS`). Real-index validation with local Qwen2.5-3B through the OpenAI-compatible
+  endpoint (in-process engine, not the deployed service and not part of unit tests)
+  confirmed: named-patient diagnosis/size/HbA1c/allergy questions answered with citations, Chinese
+  named-patient and Chinese lab questions answered, Chinese cohort queries matching the same
+  patients as English, no-patient questions refused with `needs_patient`, and de-identification of a
+  patient full name in the prompt. Clean-copy verification of `MedVault_submission_v2.9.2.zip` on
+  A100: 81 files, 136 passed, `verify-index` 0 hits, shipped audit sample `n=26` 0 violations,
+  `KNOWLEDGE_SEARCH_PASS`, `LIVE_SMOKE_PASS`, `178/178` `SMOKE_V292_PASS`.
+
+---
+
+# v2.9.1
 
 - Security audit fix: a deployment configured with only `MEDVAULT_KNOWLEDGE_KEYS` used to leave
   clinical and operator endpoints on the unauthenticated demo path while `/search` required a key.

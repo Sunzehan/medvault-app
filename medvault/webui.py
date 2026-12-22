@@ -2518,6 +2518,9 @@ function addAssistant(rec) {
   if (rec.refused) badges += '<span class="badge red">refused · ' + esc(rec.refusal_reason || '') + '</span>';
   else badges += '<span class="badge green">answered</span>';
   if (rec.citations && rec.citations.length) badges += '<span class="badge">' + rec.citations.length + ' citation(s)</span>';
+  if (rec.citation_fallback) badges += '<span class="badge amber">citation fallback · ' + esc(rec.citation_fallback) + '</span>';
+  const gd = rec.guard || {};
+  if (gd.unsupported_numbers && gd.unsupported_numbers.length) badges += '<span class="badge amber">unverified numbers · ' + esc(gd.unsupported_numbers.join(', ')) + '</span>';
   const pc = rec.privacy_composition;
   if (pc && pc.scope_size) {
     const cls = pc.risk_level === 'critical' ? 'red' : (pc.risk_level === 'high' ? 'amber' : (pc.risk_level === 'medium' ? 'amber' : 'green'));
