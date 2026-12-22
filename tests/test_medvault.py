@@ -1575,6 +1575,50 @@ def test_webui_v18_workspaces_and_offline_assets():
     known_ids = set(static_ids) | dynamic_ids
     js_refs = set(re.findall(r"\$\('([^']+)'\)", script))
     assert js_refs <= known_ids, f"JS references missing ids: {sorted(js_refs - known_ids)}"
+
+
+def test_webui_escape_helpers_and_six_workspace_seven_scenario_layout():
+    """Regression checks for UI escaping sinks and the documented 6-workspace / 7-scenario layout."""
+    import json
+    import os
+    import re
+    import shutil
+    import subprocess
+    from medvault.webui import INDEX_HTML
+
+    static_html, script = INDEX_HTML.split("<script>", 1)
+    nav = static_html.split('<nav class="tabs"', 1)[1].split("</nav>", 1)[0]
+    assert len(re.findall(r'<button class="tab[^"]*"', nav)) == 6
+    assert all(v in nav for v in ("chat", "patients", "cohort", "consults", "retrieval", "privacy"))
+    scenarios = static_html.split("<h3>Demo scenarios</h3>", 1)[1].split("</div>", 1)[0]
+    assert len(re.findall(r'class="ex scn"', scenarios)) == 7
+    assert "Care timeline" in scenarios
+
+    esc_line = re.search(r"^const esc = .*$", script, re.M).group(0)
+    cite_line = re.search(r"^const citeHtml = .*$", script, re.M).group(0)
+    assert '&amp;' in esc_line and '&lt;' in esc_line and '&gt;' in esc_line
+    assert '&quot;' in esc_line and '&#39;' in esc_line
+    # Every error banner built via innerHTML must pass the error text through esc().
+    for line in script.splitlines():
+        if "innerHTML" in line and "e.message" in line:
+            assert "esc(e.message" in line, f"unescaped error sink: {line.strip()}"
+
+    node = shutil.which("node")
+    if node:
+        payload = '<img src=x onerror="alert(\'x\')">& doc_ing_0001__0'
+        js = "\n".join([
+            esc_line,
+            cite_line,
+            "const p = process.env.PAYLOAD;",
+            "process.stdout.write(JSON.stringify({raw: esc(p), cite: citeHtml(p)}));",
+        ])
+        env = dict(os.environ, PAYLOAD=payload)
+        out = subprocess.run([node, "-e", js], capture_output=True, text=True, env=env, check=True, timeout=10)
+        rendered = json.loads(out.stdout)
+        assert rendered["raw"] == "&lt;img src=x onerror=&quot;alert(&#39;x&#39;)&quot;&gt;&amp; doc_ing_0001__0"
+        assert "<img" not in rendered["cite"] and "<span class=\"cite\">doc_ing_0001__0</span>" in rendered["cite"]
+        assert "&quot;" in rendered["cite"] and "&#39;" in rendered["cite"]
+
 # ---------------------------------------------------------------- v1.9 tests
 
 def test_audit_chain_locks_redaction_and_external_anchor(tmp_path, monkeypatch):

@@ -2,7 +2,8 @@
 
 **Status:** legacy recording produced at v1.7; **not yet re-recorded for v1.8–v2.8.1 UI, auth,
 audit and product additions**
-(seven workspaces/scenarios incl. Cohort studio, Consult bridge and the Care timeline demo,
+(six top-level workspaces and seven guided demo scenarios incl. Cohort studio, Consult bridge and
+the Care timeline demo,
 composition disclosure gauge, chart conflict insights and lab trends, chart JSON export,
 dry-run ingest preview, cohort analytics, access & privacy monitor + audit report download,
 request-ops bars and latency sparkline, handoff export, note retraction, persistent sessions,

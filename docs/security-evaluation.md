@@ -199,7 +199,13 @@ third-party system.
 
 ## 5. Unit tests and live smoke test
 
-`pytest tests -q` → **108 passed** (v2.8.0) in <4 s, covering:
+**Current release (v2.8.1).** `pytest tests -q` → **114 passed** in <5 s, and the bundled real-index
+smoke `scripts/smoke_v281.py` → **169/169** (`SMOKE_V281_PASS`). Clean-copy verification of the
+v2.8.1 archive on A100: `run_tests.sh` → **114 passed**; `verify-index` → `ok=true, total_hits=0`
+(1800 chunks); shipped `experiments/yankee_demo_audit.jsonl` → `n=8, 0 violations`;
+`run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` → `LIVE_SMOKE_PASS`.
+The detailed per-version log at the bottom of this section is historical traceability, not the
+current test count. It covers:
 
 * de-identification (`sanitize_for_index`, `scan_pii`, label-based DOB/MRN/address patterns),
   generic identifier-header and label redaction without a registry, arbitrary patient ids in scope
@@ -230,7 +236,7 @@ third-party system.
 * benchmark metric helpers (`doc_metrics`, Wilson CI, percentile);
 * audit verifier: detects unauthorized retrieval, bad citation, out-of-scope identifier, unknown
   role, and hash-chain tampering;
-* REST API: `/`, `/examples`, `/health` (v2.8.0 + 7 tools + retrieval modes + auth/operator/role_auth flags +
+* REST API: `/`, `/examples`, `/health` (v2.8.1 + 7 tools + retrieval modes + auth/operator/role_auth flags +
   session/audit/consult/consent flags), `/roles` (403 without auth in key-auth mode, 200 for role and
   operator keys),
   `/ask`, `/agent` (incl. session_id and `privacy_composition`), `/cohort` (filters/facets/analytics/
@@ -297,6 +303,11 @@ third-party system.
   (`index_stats_scope="role"`, own `ingested_chunks`/`retracted_chunks`/last doc ids/scan) while team
   B keeps zero/None and its JSON never contains team A's doc id or role; operator/global view still
   reports `index_stats_scope="global"` and auth-mode labels `role_keys`/`operator_keys`/`role_header`.
+
+### Historical verification log (v1.4–v2.8.1)
+
+Older per-version records are retained here for traceability; the current v2.8.1 baseline is
+summarized at the start of section 5.
 
 Live REST + UI smoke (`smoke_v14.py` on the real 1800-chunk index copy with local Llama-3-8B and
 role keys configured) → **17/17 checks passed**:
@@ -486,7 +497,7 @@ again) and `index_meta.json` records `last_live_doc_seq=3`; final audit chain n=
 chain_records=8`; `run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` →
 `LIVE_SMOKE_PASS`; real-index 155/155 smoke re-run against the clean extraction → `SMOKE_V27_PASS`.
 
-**v2.8.0 verification (A100, 2026-12-21).** Deterministic suite → **108 passed** (adds v2.8
+**v2.8.0 verification (historical, A100, 2026-12-21).** Deterministic suite → **108 passed** (adds v2.8
 operator-only fail-closed role-endpoint checks across 17 endpoints, operator-key audit/privacy
 availability, and role-scoped `/privacy/status` isolation for live ingest/retract metadata).
 Embedded UI JS passes `node --check` (172,449 HTML chars / 115,184 JS chars;
@@ -508,10 +519,11 @@ total_hits=0` (1800 chunks);
 chain_records=8`; `run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` →
 `LIVE_SMOKE_PASS`; real-index 165/165 smoke re-run against the clean extraction → `SMOKE_V28_PASS`.
 
-**v2.8.1 verification (A100, 2026-12-21).** Deterministic suite → **113 passed** (adds
+**v2.8.1 verification (A100, 2026-12-21).** Deterministic suite → **114 passed** (adds
 `test_chart_and_notes_reads_are_audited_and_ledgered`, malformed-audit-tail report + fail-closed
-append tests, operator views surviving a malformed log, CSP/header assertions, and a concurrent
-`LocalHFLLM.chat` serialization test with a fake torch/transformers backend). A **169/169**
+append tests, operator views surviving a malformed log, CSP/header assertions, a concurrent
+`LocalHFLLM.chat` serialization test with a fake torch/transformers backend, and UI escaping /
+six-workspace-seven-scenario layout regression checks). A **169/169**
 real-index smoke (`SMOKE_V281_PASS`) verifies: `/health` v2.8.1 with role/operator/knowledge auth
 flags; chart and notes responses carry `audit_id`; `chart_view` and `notes_view` appear in the
 operator access ledger; CSP + Permissions-Policy headers are present; earlier v2.8 operator-only
@@ -519,7 +531,7 @@ fail-closed and role-scoped privacy checks still pass; final audit chain n=41, 0
 `scripts/smoke_v281.py` is bundled in the submission and resolves paths relative to the repo root.
 
 **Clean-copy v2.8.1 verification (fresh unzip of `MedVault_submission_v2.8.1.zip`, A100, 2026-12-21).**
-**78 files**; `run_tests.sh` → **113 passed** (no GPU/model); `verify-index` → `ok=true,
+**80 files**; `run_tests.sh` → **114 passed** (no GPU/model); `verify-index` → `ok=true,
 total_hits=0` (1800 chunks); `verify-audit` on shipped `experiments/yankee_demo_audit.jsonl` →
 `n=8, violations=[], ok=true, chain_records=8`; `run_knowledge_search.sh` →
 `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` → `LIVE_SMOKE_PASS` (17 records, 0 violations);

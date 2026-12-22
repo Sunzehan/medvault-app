@@ -1,0 +1,17 @@
+Data and documentation license
+==============================
+
+The synthetic corpus in `data_v2/`, the documentation in `docs/`, the writeup
+in `writeup/`, and the saved experiment outputs in `experiments/` are licensed
+under the Creative Commons Attribution 4.0 International License (CC-BY-4.0).
+
+You are free to share and adapt this material for any purpose, provided you
+give appropriate credit to "Light of sun (MedVault, ISODS World Championship
+2026, Privacy-First Agentic AI — Healthcare & Life Sciences)", provide a link
+to the license, and indicate if changes were made.
+
+License text: https://creativecommons.org/licenses/by/4.0/legalcode
+Human-readable summary: https://creativecommons.org/licenses/by/4.0/
+
+The source code in `medvault/`, `scripts/`, `tests/`, and the HTML/JS embedded
+in `medvault/` is licensed under the MIT License in `LICENSE`.

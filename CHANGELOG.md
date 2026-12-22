@@ -13,8 +13,14 @@ This file preserves the detailed release-by-release notes and verification log f
   crashing operator views; appending to a corrupt tail raises `AuditLogError` (fail closed) and a
   valid unterminated last line is separated before appending.
 - Added self-only Content-Security-Policy, Cross-Origin-Resource-Policy and Permissions-Policy.
-- Bundled `scripts/smoke_v281.py`; clean-copy v2.8.1 verification: 78 files, 113 tests passed,
-  169/169 real-index smoke checks, live smoke and knowledge-search smoke pass.
+- Bundled `scripts/smoke_v281.py`; clean-copy v2.8.1 verification: 80 files, 114 tests passed,
+  169/169 real-index smoke checks, live smoke and knowledge-search pass.
+- Documentation pass: unified "six top-level workspaces + seven demo scenarios", corrected stale
+  test counts and legacy-video wording across README/writeup/docs, condensed the writeup
+  verification table, and added an error-analysis/failure-case subsection plus explicit production
+  deployment guardrails.
+- Split licensing into standard MIT (`LICENSE`) and CC-BY-4.0 (`DATA_LICENSE`); added a UI
+  escaping/layout regression test and a GitHub Actions test workflow.
 
 ---
 

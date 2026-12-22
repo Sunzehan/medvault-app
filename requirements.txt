@@ -1,18 +1,22 @@
 # MedVault runtime dependencies.
-# Versions below were verified on A100 (Python 3.13.15, Linux, torch 2.7.1+cu126).
+# Verified on A100 (Linux, Python 3.13.15):
+#   torch 2.7.1 (CUDA 12.6 build), chromadb 1.5.9, sentence-transformers 6.3.0,
+#   transformers 5.9.0, accelerate 1.16.0, fastapi 0.165.0, uvicorn 0.54.0,
+#   pydantic 2.14.4, numpy 2.1.3, scikit-learn 1.10.0, rank-bm25 0.2.2,
+#   pytest 8.3.4, httpx 0.28.1.
 # CPU-only works too: install a CPU build of torch first if you do not have a GPU.
 
 chromadb==1.5.9
 sentence-transformers==6.3.0
 transformers==5.9.0
-torch>=2.4            # reference server: 2.10.0+cu130
-accelerate>=0.30       # required by transformers device_map in LocalHFLLM
+torch==2.7.1
+accelerate==1.16.0
 rank-bm25==0.2.2
 fastapi==0.165.0
 uvicorn==0.54.0
 pydantic==2.14.4
 numpy==2.1.3
-scikit-learn>=1.4     # TF-IDF lexical baseline in benchmark v3
+scikit-learn==1.10.0
 
 # tests
 pytest==8.3.4

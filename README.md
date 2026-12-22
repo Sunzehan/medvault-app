@@ -7,9 +7,19 @@
 
 MedVault lets a care team ask questions over clinical notes and inspect the evidence, while the notes and the model stay inside the institution. Every query is scoped to the caller's patients inside the vector-store query itself, identifiers are removed before indexing, chart reads and exports leave an auditable trail, and a hash-chained audit log can be verified offline.
 
-It is a working local product, not a slide deck: a FastAPI service, a self-contained web UI with seven workspaces, an agent layer with seven guarded tools, a synthetic 300-patient corpus, a pre-built de-identified ChromaDB index, deterministic tests, saved evaluation artifacts, and a Yankee AI Knowledge Library adapter.
+It is a working local product, not a slide deck: a FastAPI service, a self-contained web UI with six top-level workspaces and seven guided demo scenarios, an agent layer with seven guarded tools, a synthetic 300-patient corpus, a pre-built de-identified ChromaDB index, deterministic tests, saved evaluation artifacts, and a Yankee AI Knowledge Library adapter.
 
 ![MedVault architecture](assets/architecture.png)
+
+## Quickstart
+
+```bash
+python3 -m venv .venv && . .venv/bin/activate  # Windows: py -3 -m venv .venv; .venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip && python -m pip install -r requirements.txt
+python -m pytest tests -q                        # 114 passed, no GPU or model needed
+```
+
+Verified with Python 3.13.15 on Linux (A100). The shell wrappers in `scripts/` are bash; on Windows run them from Git Bash or WSL, or use the direct `python -m ...` commands. For an isolated install, `scripts/setup.sh` creates `.venv` and installs `requirements.txt`.
 
 ## What it does
 
@@ -24,7 +34,7 @@ It is a working local product, not a slide deck: a FastAPI service, a self-conta
 
 ```bash
 # 1) deterministic tests — no GPU, no model download (≈5 s)
-python -m pytest tests -q                         # 113 passed
+python -m pytest tests -q                         # 114 passed
 
 # 2) prove the shipped index has no residual synthetic identifiers
 python -m medvault verify-index --data data_v2 --index index
@@ -32,7 +42,7 @@ python -m medvault verify-index --data data_v2 --index index
 # 3) real-index endpoint smoke (169 checks; uses a scratch copy of index/)
 PYTHONPATH=. python scripts/smoke_v281.py         # SMOKE_V281_PASS
 
-# 4) start the API + seven-workspace UI with role and operator auth enabled
+# 4) start the API + six-workspace UI with role and operator auth enabled
 MEDVAULT_ROLE_KEYS='{"demo-a":"team_a","demo-b":"team_b"}' \
 MEDVAULT_OPERATOR_KEYS='{"demo-op":"auditor"}' \
 python -m medvault serve --llm-url "" --host 127.0.0.1 --port 8765
@@ -62,12 +72,12 @@ The local UI defaults to a key-less demo mode **only when no key maps are config
 
 | Check | Result |
 |---|---|
-| `pytest tests -q` (A100, v2.8.1) | **113 passed** (no GPU or model) |
+| `pytest tests -q` (A100, v2.8.1) | **114 passed** (no GPU or model; adds UI escaping regression checks) |
 | Real-index smoke `scripts/smoke_v281.py` | **169 / 169**, `SMOKE_V281_PASS` |
 | Index privacy scan | 1,800 chunks, **0 hits**, `ok=true` |
 | Audit chain (v2.8.1 live smoke) | 41 records, hash chain valid, **0 violations** |
 | Role/operator auth | Operator-only deployment returns 403 for role endpoints; role keys are isolated to own scope |
-| Clean-copy verification (fresh unzip of `MedVault_submission_v2.8.1.zip`, A100) | **78 files**; `run_tests.sh` → **113 passed**; `verify-index` → `ok=true, total_hits=0`; shipped audit log → `n=8, 0 violations`; `run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` → `LIVE_SMOKE_PASS`; real-index smoke → **169/169**, `SMOKE_V281_PASS` |
+| Clean-copy verification (fresh unzip of `MedVault_submission_v2.8.1.zip`, A100) | **80 files**; `run_tests.sh` → **114 passed**; `verify-index` → `ok=true, total_hits=0`; shipped audit log → `n=8, 0 violations`; `run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` → `LIVE_SMOKE_PASS`; real-index smoke → **169/169**, `SMOKE_V281_PASS` |
 | v2.8.1 additions | Chart/notes read audit + access-ledger visibility; CSP headers; malformed audit line handling; LLM lock unit test |
 
 Saved evidence and older release verification history remain in `experiments/`, [docs/security-evaluation.md](docs/security-evaluation.md) and [CHANGELOG.md](CHANGELOG.md).
@@ -86,7 +96,7 @@ Saved evidence and older release verification history remain in `experiments/`, 
 | `docs/` | Architecture, security evaluation, vector-DB study, Yankee integration notes, video script |
 | `writeup/` | Competition writeup (`kaggle-writeup.md`) |
 | `CHANGELOG.md` | Historical release notes and detailed verification log |
-| `MedVault_Demo.mp4` | **Legacy v1.7 recording**; kept only in the archive until the final v2.8.1 walkthrough replaces it (not part of the clean public repository) |
+| `MedVault_Demo.mp4` | **Legacy v1.7 recording**; still present in the submission archive/zip until the final v2.8.1 walkthrough replaces it; excluded from the clean public repository |
 
 ## Run and test
 
@@ -107,7 +117,7 @@ MedVault is a research/competition prototype evaluated on a **synthetic** 300-pa
 
 - **De-identification is rule + registry based** (headers, known direct identifiers, labeled fields, and common English/Chinese patterns). It is not a formal HIPAA expert determination; unlabeled names, rare-disease combinations, dates and free-text quasi-identifiers can remain.
 - **Answer guard findings are diagnostics, not a proof of truth.** Unknown citations and unsupported numeric values are surfaced; the system does not perform claim-level entailment checking.
-- **Identity and transport.** Access is governed by static bearer keys shared at team/operator level, not per-clinician identities; the local demo server does not provide TLS, encryption at rest or production rate limiting. Deploy behind a hardened gateway with TLS and per-user identity for real use.
+- **Identity and transport.** Access is governed by static bearer keys shared at team/operator level, not per-clinician identities; the local demo server does not provide TLS, encryption at rest or production rate limiting. **Production deployment must add** a TLS-terminating reverse proxy, per-user identity (OIDC/SSO), a secrets manager with key rotation, network isolation, rate limiting, disk encryption, and external/WORM anchoring of the audit-log head hash. The built-in key-less demo mode is loopback-only and must stay disabled in any shared deployment.
 - **Audit and consent controls are application-layer.** The hash chain detects ordinary edits/reordering but cannot prevent a full rewrite without an externally pinned head; a hold pauses AI processing while retraction remains possible; enforcement assumes the application and index files are not directly tampered with.
 - **FHIR support is a bounded read-only mapping**, not a FHIR server; consult grants are bearer-style scoped access, not legal consent or emergency access.
 - **Yankee AI desktop integration** was verified against Yankee desktop v1.0.2 with the synthetic corpus; details, including the evaluator collection-id workaround used for the Developer Evaluation numbers, are in [docs/yankee-integration.md](docs/yankee-integration.md). This is a MedVault boundary demonstration, not a claim about third-party vulnerabilities or model behaviour.
@@ -123,4 +133,4 @@ MedVault is a research/competition prototype evaluated on a **synthetic** 300-pa
 
 ## License
 
-MIT for code; synthetic data and documentation are provided for evaluation and reproduction.
+MIT for code (see `LICENSE`); synthetic data and documentation are released under CC-BY-4.0 (see `DATA_LICENSE`).

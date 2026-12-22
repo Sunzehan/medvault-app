@@ -65,7 +65,7 @@ def req(path, method="GET", body=None, headers=None, timeout=180):
 st, html = req("/")
 check("GET / local web UI", st == 200 and "<!DOCTYPE HTML" in html.upper() and "MedVault" in html
       and "http://" not in html and "https://" not in html, f"status={st} len={len(html)}")
-check("GET / six workspaces + v2.6 UI", "Add clinical note" in html and "Patient workbench" in html
+check("GET / six top-level workspaces + v2.6 UI", "Add clinical note" in html and "Patient workbench" in html
       and "Retrieval lab" in html and "Cohort studio" in html and "Consult bridge" in html
       and "Privacy &amp; audit" in html and "consultCreate" in html and "cohortAnalytics" in html
       and "ingPreview" in html and "privacyGauge" in html and "Sign in" in html
