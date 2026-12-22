@@ -8,6 +8,7 @@ configured), applies the same pre-retrieval scope gate as the chat pipeline,
 returns de-identified snippets only, and writes an audit record just like
 ``/ask`` and ``/agent``.
 """
+import hmac
 import json
 import os
 import time
@@ -87,7 +88,14 @@ def resolve_role(payload, authorization, header_role, roles, key_map=None,
     if auth.lower().startswith("bearer "):
         token = auth.split(" ", 1)[1].strip()
         if key_map:
-            return key_map.get(token)
+            if not token:
+                return None
+            token_bytes = token.encode("utf-8")
+            mapped = None
+            for candidate, role in key_map.items():
+                if hmac.compare_digest(str(candidate).encode("utf-8"), token_bytes):
+                    mapped = role
+            return mapped if mapped in roles else None
         return None
     if key_map:
         return None
@@ -117,7 +125,7 @@ def knowledge_search(engine, payload, authorization=None, header_role=None,
     """
     role = resolve_role(payload, authorization, header_role, engine.roles,
                         key_map=key_map, allow_role_header=allow_role_header)
-    if not role:
+    if not role or role not in engine.roles:
         raise PermissionError("knowledge library role authentication failed")
     query = extract_query(payload)
     if not query:

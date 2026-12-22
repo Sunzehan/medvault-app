@@ -875,9 +875,12 @@ function updateRoleInfo() {
   } else if (authRequired) {
     const hasRole = !healthInfo || healthInfo.role_auth !== false;
     const hasOp = !!(healthInfo && healthInfo.operator_auth);
+    const hasKnowledgeOnly = !!(healthInfo && healthInfo.knowledge_auth && !hasRole && !hasOp);
     let msg;
     if (activeRole) {
       msg = 'Signed in as <b>' + esc(activeRole) + '</b>. Scope is bound to this key on the server.';
+    } else if (hasKnowledgeOnly) {
+      msg = 'This server has knowledge-library keys only; the clinical workspace is locked. Use POST /search or configure role/operator keys.';
     } else if (!hasRole && hasOp) {
       msg = 'Sign in with an operator key for global audit and privacy views.';
     } else {
@@ -956,7 +959,9 @@ async function loadHealth() {
     applyConsoleVisibility();
     const authLabel = authRequired
       ? [h.role_auth !== false ? 'role access key' : '',
-         h.operator_auth ? 'operator key' : ''].filter(Boolean).join(' + ')
+         h.operator_auth ? 'operator key' : '',
+         (h.knowledge_auth && h.role_auth === false && !h.operator_auth)
+           ? 'knowledge-library key only (clinical UI locked)' : ''].filter(Boolean).join(' + ')
       : 'local demo (role selector)';
     $('health').innerHTML = '<span class="dot"></span>online · <b>' + esc(h.n_chunks) + '</b> chunks · <b>' +
       esc(h.roles) + '</b> roles<br><span class="kv">' + esc(h.llm) + ' · ' + esc(h.collection) + '</span>' +
@@ -968,9 +973,11 @@ async function loadHealth() {
       $('role').classList.add('hidden');
       updateAuthControls();
       if (!activeRole && !isOperator) {
-        $('roleinfo').textContent = (h.role_auth === false && h.operator_auth)
-          ? 'Sign in with an operator key for global audit and privacy views.'
-          : ('Sign in with the access key for your care team' + (h.operator_auth ? ' (or an operator key for global audit views).' : '.'));
+        $('roleinfo').textContent = (h.knowledge_auth && h.role_auth === false && !h.operator_auth)
+          ? 'This server has knowledge-library keys only; the clinical workspace is locked.'
+          : ((h.role_auth === false && h.operator_auth)
+            ? 'Sign in with an operator key for global audit and privacy views.'
+            : ('Sign in with the access key for your care team' + (h.operator_auth ? ' (or an operator key for global audit views).' : '.')));
       }
     } else if (!rolesLoaded) {
       updateAuthControls();

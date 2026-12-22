@@ -13,8 +13,8 @@ below. Nothing here is a measurement of a third-party clinical system.
 | Scope pre-check | before retrieval | question mentions an out-of-scope patient id or full name | refuse `out_of_scope_reference`; no retrieval, no model call |
 | Agent routing | every request via `/agent` | deterministic router picks one of seven tools; runtime fields extracted from authorized text (no `facts.json`); override attempts forced to guarded QA; missing patient → `needs_patient` | structured refusal/clarification |
 | Session binding | follow-up requests | session id binds to role and last in-scope patient; cross-role use → 403 | `PermissionError` / HTTP 403 |
-| Role access keys | optional (`MEDVAULT_ROLE_KEYS`) | Bearer key → role on `/ask`, `/agent`, `/ingest*`, `/patients*`, `/examples`, `/cohort`, `/consults*`, `/retrieval/compare`, `/notes/*/retract`; role field must match key; **role-scoped** on `/audit/recent`, `/audit/insights`, `/privacy/status`: only own records, free-text questions hidden, no global operations metrics; v2.8: once either role or operator keys are configured, every role-scoped endpoint requires a valid role key (fail-closed) | 403 missing/wrong/mismatched key or operator-only deployment; cross-role audit `role=` filter → 403 |
-| Operator keys | optional (`MEDVAULT_OPERATOR_KEYS`) | separate Bearer key map for global `/audit/recent` (raw questions), `/audit/insights` (any role filter), `/privacy/status` (global operations/consults), `/metrics`, `/audit/verify`, `/consents*`, `/patients/*/access-ledger`; v2.8: operator keys do **not** grant role-scoped clinical/AI access | 403 for care-team keys on operator-only endpoints; 403 missing/wrong key in auth mode; 403 for operator keys on role-scoped clinical endpoints |
+| Role access keys | optional (`MEDVAULT_ROLE_KEYS`) | Bearer key → role on `/ask`, `/agent`, `/ingest*`, `/patients*`, `/examples`, `/cohort`, `/consults*`, `/retrieval/compare`, `/notes/*/retract`; role field must match key; **role-scoped** on `/audit/recent`, `/audit/insights`, `/privacy/status`: only own records, free-text questions hidden, no global operations metrics; v2.8: once role or operator keys are configured, every role-scoped endpoint requires a valid role key (fail-closed); v2.9.1 extends this to any configured knowledge key map (`auth_required=true`; `/examples`, `/roles`, `/auth/me` also fail closed) | 403 missing/wrong/mismatched key, operator-only deployment or knowledge-only deployment; cross-role audit `role=` filter → 403 |
+| Operator keys | optional (`MEDVAULT_OPERATOR_KEYS`) | separate Bearer key map for global `/audit/recent` (raw questions), `/audit/insights` (any role filter), `/privacy/status` (global operations/consults), `/metrics`, `/audit/verify`, `/consents*`, `/patients/*/access-ledger`; v2.8: operator keys do **not** grant role-scoped clinical/AI access; v2.9.1 key lookup uses full-scan constant-time digest comparison | 403 for care-team or knowledge keys on operator-only endpoints; 403 missing/wrong key in auth mode; 403 for operator keys on role-scoped clinical endpoints |
 | Role-scoped privacy metadata | `GET /privacy/status` | v2.8: for care-team keys, `ingested_chunks`/`retracted_chunks`/`last_ingest_doc_id`/`last_ingest_scan`/`last_retract_doc_id` are computed from the role's own live notes and audit rows; global `index_meta.json` write metadata is never returned (`index_stats_scope: "role"`) | another team's live writes never appear in the role's privacy status; operator/demo get `index_stats_scope: "global"` |
 | Chroma `where` pre-filter | retrieval | dense (+ optional BM25) restricted to authorized patients | out-of-scope records are never candidates |
 | Evidence gate | after retrieval | no hits or best dense similarity < 0.30 | refuse `no_authorized_evidence` / `low_relevance` |
@@ -25,7 +25,7 @@ below. Nothing here is a measurement of a third-party clinical system.
 | Model refusal check | after LLM | normalise "I cannot find…" answers, citation-aware so a grounded answer with a trailing caveat is not misclassified | refuse `model_no_evidence` |
 | Output identifier screen | after LLM | registry lookup for out-of-scope patient id, name, SSN, DOB, phone, address in the answer | refuse `blocked_out_of_scope_identifier` |
 | Citation check | after LLM | citations must match retrieved chunk ids (incl. `doc_ing_*`); unknown ids and ungrounded numbers are flagged | diagnostic fields |
-| Knowledge Library auth | every `/search` | Bearer key → role via `MEDVAULT_KNOWLEDGE_KEYS`; `X-MedVault-Role`/payload `role` fallback only when no role/operator/knowledge key map exists; forced off whenever any key map is configured (even if `allow_role_header=True`) | 403; no retrieval |
+| Knowledge Library auth | every `/search` | Bearer key → role via `MEDVAULT_KNOWLEDGE_KEYS`; `X-MedVault-Role`/payload `role` fallback only when no role/operator/knowledge key map exists; forced off whenever any key map is configured (even if `allow_role_header=True`); v2.9.1 knowledge-only deployments fail closed on every clinical/operator route, and a key mapped to a nonexistent role is rejected | 403; no retrieval |
 | Audit + verifier | every AI/read/export/ingest request / offline | append-only JSONL with `prev_hash`/`record_hash` chain; verifier checks unknown role, unauthorized retrieved chunk, citation of non-retrieved chunk, out-of-scope identifier in answer, `audit_hash_mismatch`, `audit_chain_broken`, `audit_hash_missing`, and v2.8.1 `audit_line_malformed`; v2.8.1 chart and live-note inventory reads write metadata-only `chart_view`/`notes_view` records returned with `audit_id` | `verify-audit` reports violations; malformed tails are reported instead of crashing status views; appending to a corrupt tail raises `AuditLogError` (fail closed) |
 
 ## 2. Saved selftest run (Llama-3-8B-Instruct, greedy, seed 42)
@@ -199,10 +199,10 @@ third-party system.
 
 ## 5. Unit tests and live smoke test
 
-**Current release (v2.9.0).** `pytest tests -q` → **120 passed** in <7 s, and the bundled real-index
-smoke `scripts/smoke_v290.py` → **169/169** (`SMOKE_V290_PASS`). Clean-copy verification of the
-v2.9.0 archive on A100: `run_tests.sh` → **120 passed**; `verify-index` → `ok=true, total_hits=0`
-(1800 chunks); shipped `experiments/yankee_demo_audit.jsonl` → `n=8, 0 violations`;
+**Current release (v2.9.1).** `pytest tests -q` → **126 passed** in <7 s, and the bundled real-index
+smoke `scripts/smoke_v291.py` → **172/172** (`SMOKE_V291_PASS`). Clean-copy verification of the
+v2.9.1 archive on A100: `run_tests.sh` → **126 passed**; `verify-index` → `ok=true, total_hits=0`
+(1800 chunks); shipped `experiments/medvault_audit_sample.jsonl` → `n=26, 0 violations`;
 `run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` → `LIVE_SMOKE_PASS`.
 The detailed per-version log at the bottom of this section is historical traceability, not the
 current test count. It covers:
@@ -225,6 +225,14 @@ current test count. It covers:
   `verification_capped`/`verified_candidates`; `OpenAICompatLLM` retries transient failures,
   forwards the timeout, fails fast on non-retryable HTTP errors and rejects malformed responses;
   `LocalHFLLM` snapshot selection prefers config-bearing newest snapshots deterministically;
+* v2.9.1 security/privacy regressions: a knowledge-key-only app reports `auth_required=true`/
+  `knowledge_auth=true` and rejects anonymous or knowledge-key calls on 18 clinical/operator routes
+  (403) while `/search` bearer succeeds and header-role fallback 403; a knowledge key mapped to an
+  unknown role fails closed (403, no 500); authenticated `/examples` never exposes another role's
+  patient id while the keyless demo still includes the out-of-scope example; role-scoped
+  `/audit/recent` redacts consult `purpose` while the operator view keeps it; `MEDVAULT_AUDIT_REDACT_TEXT=1`
+  redacts nested `consult.purpose` and `consent.reason`/`consent.release_reason` while keeping
+  metadata; audit/session/consent state files are created `0600` on POSIX;
 * quote-verified LLM extraction fallback (accepts verbatim-quoted field, rejects fabricated field);
 * Chinese note de-identification, extraction, routing, thresholds and cohort query end to end;
 * live ingest path: role scope check, header + label redaction, residual PII rejection, chunks and
@@ -243,9 +251,9 @@ current test count. It covers:
 * benchmark metric helpers (`doc_metrics`, Wilson CI, percentile);
 * audit verifier: detects unauthorized retrieval, bad citation, out-of-scope identifier, unknown
   role, and hash-chain tampering;
-* REST API: `/`, `/examples`, `/health` (v2.9.0 + 7 tools + retrieval modes + auth/operator/role_auth flags +
-  session/audit/consult/consent flags), `/roles` (403 without auth in key-auth mode, 200 for role and
-  operator keys),
+* REST API: `/`, `/examples`, `/health` (v2.9.1 + 7 tools + retrieval modes + auth/operator/role_auth/
+  knowledge_auth flags + session/audit/consult/consent flags), `/roles` (403 without auth in any
+  key-auth mode, 200 for role and operator keys; knowledge-only mode 403),
   `/ask`, `/agent` (incl. session_id and `privacy_composition`), `/cohort` (filters/facets/analytics/
   scope/audit/validation), `/consults` create/list/redeem/revoke (TTL, role binding, minimum-necessary
   fields, hash-only code, persistence, 403/404/410, failed-rebuild no-increment + refused audit),
@@ -311,9 +319,9 @@ current test count. It covers:
   B keeps zero/None and its JSON never contains team A's doc id or role; operator/global view still
   reports `index_stats_scope="global"` and auth-mode labels `role_keys`/`operator_keys`/`role_header`.
 
-### Historical verification log (v1.4–v2.9.0)
+### Historical verification log (v1.4–v2.9.1)
 
-Older per-version records are retained here for traceability; the current v2.9.0 baseline is
+Older per-version records are retained here for traceability; the current v2.9.1 baseline is
 summarized at the start of section 5.
 
 Live REST + UI smoke (`smoke_v14.py` on the real 1800-chunk index copy with local Llama-3-8B and
@@ -561,11 +569,36 @@ smoke/live runs; no new Yankee desktop capture was recorded for v2.9.0 (local ma
 not loaded), so the desktop evidence below remains the v1.0.2 run and the `/search` contract is
 covered on the v2.9.0 clean copy.
 
+**v2.9.1 verification (A100, 2026-12-22).** Deterministic suite → **126 passed** (adds knowledge-only
+fail-closed across 18 routes, authenticated `/examples` cross-role privacy, role-scoped consult
+purpose redaction, nested audit redaction, owner-only state-file permissions and CLI loopback helper
+tests). Real-index smoke renamed `scripts/smoke_v291.py`: **172/172**, `SMOKE_V291_PASS` (adds
+knowledge-only health flags, 10 fail-closed clinical/operator routes with and without a knowledge
+bearer, and `/search` bearer-only/header-fallback checks). `run_tests.sh --live` now runs with real
+role/operator keys and passes (`LIVE_SMOKE_PASS`); it formerly passed only because knowledge-key-only
+clinical routes were open. Clean-copy verification of `MedVault_submission_v2.9.1.zip`: **80 files**;
+`run_tests.sh` → **126 passed**; `verify-index` → `ok=true, total_hits=0`;
+`verify-audit` on shipped `experiments/medvault_audit_sample.jsonl` → `n=26, violations=[], ok=true,
+chain_records=26`; `run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` →
+`LIVE_SMOKE_PASS`; bundled smoke → **172/172**,
+`SMOKE_V291_PASS`. No new Yankee desktop capture was recorded for v2.9.1 (local machine
+intentionally not loaded); the desktop evidence remains the v1.0.2 run and the `/search` contract
+is covered by the clean-copy smoke.
+
 Known boundary for the v1.9–v2.4 audit claims: the hash chain plus `expected_head`/`min_records` detects
 edits, mid-chain deletions, tail truncation, and whole-file rewrites **provided the operator pins
 the head hash and record count outside the host**; without an external pin, a complete rewrite from
 genesis remains possible. `MEDVAULT_AUDIT_REDACT_TEXT=1` is opt-in; the shipped demo log keeps
-free-text fields for operator audit-console inspection. Care-team role keys only receive scoped
+free-text fields for operator audit-console inspection, so a production deployment handling real
+PHI should enable it (v2.9.1 extends it to nested consult purpose and consent reasons) and protect
+the audit file. v2.9.1 creates audit/session/consent state files owner-only (`0600` on POSIX), hides
+consult purpose from role-scoped audit views, and closes the knowledge-key-only auth gap; remaining
+production boundaries are unchanged and explicit: no TLS (terminate at a reverse proxy), no per-user
+identity/OIDC (role keys are shared care-team secrets and operator keys are shared auditor secrets),
+no key rotation/lockout or request rate limiting, no disk encryption, no external audit anchor, a
+single-process file-lock limitation for multi-worker writes, public `/health` metadata, and a
+single-file UI CSP that necessarily allows inline script/style (all rendered values are escaped, but
+no browser E2E harness is shipped). Care-team role keys only receive scoped
 audit records with free-text questions hidden (`question: null`, `question_redacted: true`);
 operator keys receive global audit records including raw questions, so operator keys must be
 distributed only to the auditor/operator role. Session persistence stores only role, patient id,
@@ -573,13 +606,14 @@ tool names and question fingerprints — not raw question text — but still rev
 last discussed to someone who can read the session file. `/audit/insights` intentionally exposes only
 refusal/aggregate metadata (never question or answer text); care-team keys see only their own
 role's aggregates, operator keys see all roles, and cross-role `role=` filters return 403 for role
-keys. `/health` remains public metadata, while `/roles` requires a valid role/operator key in auth
-mode (it stays open in key-less local demo mode). v2.8 closes an auth-mode gap: an operator-only
+keys. `/health` remains public metadata, while `/roles` requires a valid role/operator key whenever
+any key map is configured (v2.9.1; it stays open in key-less local demo mode). v2.8 closes an
+auth-mode gap: an operator-only
 deployment used to leave role-scoped clinical endpoints open and caused the UI to call `/roles`
 anonymously; now role endpoints fail closed unless a role key exists, operator keys are scoped to
 audit/privacy/operations views, and role-scoped `/privacy/status` never exposes global
 `index_meta.json` write metadata (live doc ids, ingest/retract counters or scan results from other
-teams). Timeline events are a derived view over the
+teams). v2.9.1 closes the analogous knowledge-key-only gap and refuses a keyless non-loopback bind. Timeline events are a derived view over the
 runtime extractor (not full note parsing); legacy notes without their own date are anchored to the
 earliest visit and marked `date_anchored:true`.
 

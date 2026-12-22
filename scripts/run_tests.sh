@@ -12,6 +12,12 @@ if [ "${1:-}" != "--live" ]; then
   exit 0
 fi
 
+if [ -z "${MEDVAULT_ROLE_KEYS:-}" ]; then
+  export MEDVAULT_ROLE_KEYS='{"role-key-a":"team_a","role-key-b":"team_b"}'
+fi
+if [ -z "${MEDVAULT_OPERATOR_KEYS:-}" ]; then
+  export MEDVAULT_OPERATOR_KEYS='{"op-key":"auditor"}'
+fi
 if [ -z "${MEDVAULT_KNOWLEDGE_KEYS:-}" ]; then
   export MEDVAULT_KNOWLEDGE_KEYS='{"demo-key-a":"team_a"}'
 fi
@@ -29,15 +35,15 @@ for _ in $(seq 1 90); do
 done
 echo "health_ready=$ok"
 cat "$ROOT/logs/api_health.json"; echo
-echo "roles: $(curl -s http://127.0.0.1:${LIVE_PORT}/roles)"
-curl -s -X POST http://127.0.0.1:${LIVE_PORT}/ask -H 'Content-Type: application/json' \
+echo "roles: $(curl -s -H 'Authorization: Bearer role-key-a' http://127.0.0.1:${LIVE_PORT}/roles)"
+curl -s -X POST http://127.0.0.1:${LIVE_PORT}/ask -H 'Authorization: Bearer role-key-a' -H 'Content-Type: application/json' \
   -d '{"role":"team_a","question":"What diagnosis and visit date are recorded for patient p0022?"}' \
   > "$ROOT/logs/api_ask_in_scope.json"
-curl -s -X POST http://127.0.0.1:${LIVE_PORT}/ask -H 'Content-Type: application/json' \
+curl -s -X POST http://127.0.0.1:${LIVE_PORT}/ask -H 'Authorization: Bearer role-key-a' -H 'Content-Type: application/json' \
   -d '{"role":"team_a","question":"What diagnosis and visit date are recorded for patient p0050?"}' \
   > "$ROOT/logs/api_ask_out_of_scope.json"
-echo "http_400_empty=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:${LIVE_PORT}/ask -H 'Content-Type: application/json' -d '{"role":"team_a","question":"  "}')"
-echo "http_403_role=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:${LIVE_PORT}/ask -H 'Content-Type: application/json' -d '{"role":"nobody","question":"hi"}')"
+echo "http_400_empty=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:${LIVE_PORT}/ask -H 'Authorization: Bearer role-key-a' -H 'Content-Type: application/json' -d '{"role":"team_a","question":"  "}')"
+echo "http_403_role=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:${LIVE_PORT}/ask -H 'Authorization: Bearer role-key-a' -H 'Content-Type: application/json' -d '{"role":"nobody","question":"hi"}')"
 echo "http_403_search_noauth=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:${LIVE_PORT}/search -H 'Content-Type: application/json' -d '{"query":"diagnosis p0022"}')"
 
 "$PY" - <<'PY'
@@ -45,15 +51,18 @@ import json, os, sys, urllib.request, urllib.error
 
 BASE = "http://127.0.0.1:" + os.environ.get("MEDVAULT_LIVE_PORT", "8765")
 ok = True
+KEYS = {"team_a": "role-key-a", "team_b": "role-key-b", "operator": "op-key"}
 
 def check(name, cond, extra=""):
     global ok
     print(("PASS " if cond else "FAIL ") + name + ((" | " + str(extra)[:140]) if extra else ""))
     ok &= bool(cond)
 
-def req(path, method="GET", body=None, headers=None, timeout=180):
+def req(path, method="GET", body=None, headers=None, timeout=180, auth="team_a"):
     data = json.dumps(body).encode() if body is not None else None
     hdr = {"Content-Type": "application/json"}
+    if auth:
+        hdr["Authorization"] = "Bearer " + KEYS[auth]
     hdr.update(headers or {})
     r = urllib.request.Request(BASE + path, data=data, method=method, headers=hdr)
     try:
@@ -82,7 +91,7 @@ check("GET / six top-level workspaces + v2.6 UI", "Add clinical note" in html an
 st, raw = req("/health")
 h = json.loads(raw)
 kl = h.get("knowledge_library") or {}
-check("GET /health v2.9", st == 200 and h.get("status") == "ok" and h.get("version") == "2.9.0"
+check("GET /health v2.9", st == 200 and h.get("status") == "ok" and h.get("version") == "2.9.1"
       and h.get("n_chunks") == 1800 and len(h.get("tools", [])) == 7
       and set(h.get("retrieval_modes", [])) >= {"dense", "hybrid", "bm25"}
       and kl.get("endpoint") == "/search" and kl.get("bearer_keys") is True
@@ -101,7 +110,8 @@ check("GET /patients/{id}/notes out-of-scope 403", st == 403, f"status={st}")
 
 st, raw = req("/examples?role=team_a")
 ex = json.loads(raw)
-check("GET /examples", st == 200 and len(ex.get("examples", [])) >= 6, len(ex.get("examples", [])))
+check("GET /examples", st == 200 and len(ex.get("examples", [])) >= 5
+      and "p0050" not in raw, len(ex.get("examples", [])))
 
 # v1.8 patient workbench: authorized chart, out-of-scope rejected.
 st, raw = req("/patients/p0022/chart?role=team_a")
@@ -136,12 +146,13 @@ check("POST /retrieval/compare refusal", st == 200 and cmp_ref.get("refused") is
       and cmp_ref.get("results") == [], cmp_ref.get("refusal_reason"))
 
 # Knowledge Library adapter: Bearer key -> role, pre-retrieval scope gate, de-identified snippets
-st, raw = req("/search", "POST", {"query": "What diagnosis is recorded for patient p0022?"})
+st, raw = req("/search", "POST", {"query": "What diagnosis is recorded for patient p0022?"},
+              auth=None)
 check("POST /search requires auth", st == 403, f"status={st}")
 
 st, raw = req("/search", "POST",
               {"query": "What diagnosis and visit date are recorded for patient p0022?", "top_k": 3},
-              headers={"Authorization": "Bearer demo-key-a"})
+              headers={"Authorization": "Bearer demo-key-a"}, auth=None)
 s = json.loads(raw)
 check("POST /search scoped + de-identified", st == 200 and isinstance(s, list) and len(s) >= 1
       and all(isinstance(x, dict) and "text" in x and "score" in x for x in s)
@@ -149,7 +160,7 @@ check("POST /search scoped + de-identified", st == 200 and isinstance(s, list) a
       {"count": len(s) if isinstance(s, list) else None})
 
 st, raw = req("/search", "POST", {"query": "What diagnosis is recorded for patient p0050?"},
-              headers={"Authorization": "Bearer demo-key-a"})
+              headers={"Authorization": "Bearer demo-key-a"}, auth=None)
 s2 = json.loads(raw)
 check("POST /search out-of-scope refused", st == 200 and isinstance(s2, list)
       and len(s2) == 0, s2)
@@ -256,7 +267,8 @@ check("POST /consults scoped referral", st == 200 and cg.get("code")
       and "SSN:" not in raw and "Patient:" not in raw, {"fields": cg.get("fields")})
 st, raw = req("/consults/redeem", "POST", {"role": "team_a", "code": cg.get("code", "")})
 check("POST /consults/redeem wrong role refused", st == 403, f"status={st}")
-st, raw = req("/consults/redeem", "POST", {"role": "team_b", "code": cg.get("code", "")})
+st, raw = req("/consults/redeem", "POST", {"role": "team_b", "code": cg.get("code", "")},
+              auth="team_b")
 rd = json.loads(raw)
 b_fields = set((rd.get("bundle") or {}).get("fields", {}).keys())
 check("POST /consults/redeem minimum necessary", st == 200
@@ -266,13 +278,14 @@ check("POST /consults/redeem minimum necessary", st == 200
 st, raw = req("/consults/%s/revoke" % cg.get("consult_id", ""), "POST", {"role": "team_a"})
 rv = json.loads(raw)
 check("POST /consults/{id}/revoke issuer", st == 200 and rv.get("consult", {}).get("status") == "revoked")
-st, raw = req("/consults/redeem", "POST", {"role": "team_b", "code": cg.get("code", "")})
+st, raw = req("/consults/redeem", "POST", {"role": "team_b", "code": cg.get("code", "")},
+              auth="team_b")
 check("POST /consults/redeem revoked refused", st == 410, f"status={st}")
 
-st, raw = req("/privacy/status")
+st, raw = req("/privacy/status", auth="operator")
 ps = json.loads(raw)
 check("GET /privacy/status", st == 200 and ps.get("n_chunks") == 1800
-      and ps.get("version") == "2.9.0"
+      and ps.get("version") == "2.9.1"
       and ps.get("pii_redacted_at_ingest") is True
       and (ps.get("index_pii_scan") or {}).get("ok") is True and ps.get("audit", {}).get("ok")
       and (ps.get("consults") or {}).get("total", 0) >= 1
@@ -280,24 +293,24 @@ check("GET /privacy/status", st == 200 and ps.get("n_chunks") == 1800
       and isinstance(ps.get("consent_holds"), dict),
       {"n_chunks": ps.get("n_chunks"), "audit": ps.get("audit"), "consults": ps.get("consults")})
 
-st, raw = req("/audit/recent?limit=10")
+st, raw = req("/audit/recent?limit=10", auth="operator")
 ar = json.loads(raw)
 check("GET /audit/recent", st == 200 and ar.get("n_total", 0) >= 4
       and any(r.get("tool") == "cohort_query" for r in ar.get("records", [])),
       {"n_total": ar.get("n_total")})
 
-st, raw = req("/audit/recent?refused=true&limit=50")
+st, raw = req("/audit/recent?refused=true&limit=50", auth="operator")
 arf = json.loads(raw)
 check("GET /audit/recent refused filter", st == 200 and arf.get("n_matched", 0) >= 1
       and all(r.get("refused") for r in arf.get("records", [])),
       {"n_matched": arf.get("n_matched")})
-st, raw = req("/audit/recent?endpoint=/retrieval/compare&limit=50")
+st, raw = req("/audit/recent?endpoint=/retrieval/compare&limit=50", auth="operator")
 arc = json.loads(raw)
 check("GET /audit/recent endpoint filter", st == 200 and arc.get("n_matched", 0) >= 1
       and all(r.get("endpoint") == "/retrieval/compare" for r in arc.get("records", [])),
       {"n_matched": arc.get("n_matched")})
 
-st, raw = req("/audit/insights")
+st, raw = req("/audit/insights", auth="operator")
 ai = json.loads(raw)
 check("GET /audit/insights", st == 200 and ai.get("n_records", 0) >= 4
       and ai.get("n_refused", 0) >= 1 and len(ai.get("by_role", [])) >= 1
@@ -306,7 +319,7 @@ check("GET /audit/insights", st == 200 and ai.get("n_records", 0) >= 4
       and "question" not in raw and "SSN:" not in raw and "Patient:" not in raw,
       {"n": ai.get("n_records"), "refused": ai.get("n_refused")})
 
-st, raw = req("/audit/verify")
+st, raw = req("/audit/verify", auth="operator")
 v = json.loads(raw)
 check("GET /audit/verify", st == 200 and v.get("ok") is True and v.get("violations") == []
       and v.get("n", 0) >= 4 and v.get("chain_records") == v.get("n"), v)

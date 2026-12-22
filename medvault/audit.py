@@ -36,6 +36,18 @@ GENESIS_HASH = "0" * 64
 _THREAD_LOCKS = {}
 _THREAD_LOCKS_GUARD = threading.Lock()
 _REDACT_KEYS = ("question", "answer", "raw_answer")
+_NESTED_REDACT_KEYS = {
+    "consult": ("purpose",),
+    "consent": ("reason", "release_reason"),
+}
+
+
+def _owner_only(path):
+    """Best-effort owner-only permissions for clinical audit state files."""
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
 
 
 class AuditLogError(RuntimeError):
@@ -72,6 +84,7 @@ def _audit_lock(path):
             p = Path(str(path) + ".lock")
             p.parent.mkdir(parents=True, exist_ok=True)
             lock_file = open(p, "a+", encoding="utf-8")
+            _owner_only(p)
             if fcntl is not None:
                 fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
             yield
@@ -126,6 +139,17 @@ def _redact_for_audit(record):
         if isinstance(val, str) and val:
             rec[key] = _fingerprint(val)
             redacted.append(key)
+    for parent, keys in _NESTED_REDACT_KEYS.items():
+        obj = rec.get(parent)
+        if not isinstance(obj, dict):
+            continue
+        copy = dict(obj)
+        for key in keys:
+            val = copy.get(key)
+            if isinstance(val, str) and val:
+                copy[key] = _fingerprint(val)
+                redacted.append(f"{parent}.{key}")
+        rec[parent] = copy
     if redacted:
         rec["redacted_fields"] = redacted
     return rec
@@ -157,6 +181,7 @@ def append_record(path, record, redact=None):
         rec["prev_hash"] = prev
         rec["record_hash"] = _compute_hash(prev, rec)
         with open(p, "a", encoding="utf-8") as f:
+            _owner_only(p)
             if needs_newline:
                 f.write("\n")
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")

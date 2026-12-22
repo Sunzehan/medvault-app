@@ -704,6 +704,10 @@ class SessionStore:
         tmp.write_text(json.dumps({"version": 1, "sessions": self._sessions},
                                   ensure_ascii=False, separators=(",", ":")),
                        encoding="utf-8")
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
         os.replace(tmp, p)
 
     def _prune_locked(self, now):

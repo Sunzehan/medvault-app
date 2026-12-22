@@ -2,7 +2,7 @@
 
 **Team:** Light of sun · **Track:** Healthcare & Life Sciences  
 **Competition:** Privacy-First Agentic AI — ISODS World Championship 2026  
-**Release:** v2.9.0 · **Public repository:** https://github.com/Sunzehan/medvault-app  
+**Release:** v2.9.1 · **Public repository:** https://github.com/Sunzehan/medvault-app  
 **Canonical source:** this `submission/` directory
 
 MedVault lets a care team ask questions over clinical notes and inspect the evidence, while the notes and the model stay inside the institution. Every query is scoped to the caller's patients inside the vector-store query itself, identifiers are removed before indexing, chart reads and exports leave an auditable trail, and a hash-chained audit log can be verified offline.
@@ -16,7 +16,7 @@ It is a working local product, not a slide deck: a FastAPI service, a self-conta
 ```bash
 python3 -m venv .venv && . .venv/bin/activate  # Windows: py -3 -m venv .venv; .venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip && python -m pip install -r requirements.txt
-python -m pytest tests -q                        # 120 passed, no GPU or model needed
+python -m pytest tests -q                        # 126 passed, no GPU or model needed
 ```
 
 Verified with Python 3.13.15 on Linux (A100). The shell wrappers in `scripts/` are bash; on Windows run them from Git Bash or WSL, or use the direct `python -m ...` commands. For an isolated install, `scripts/setup.sh` creates `.venv` and installs `requirements.txt`.
@@ -34,13 +34,13 @@ Verified with Python 3.13.15 on Linux (A100). The shell wrappers in `scripts/` a
 
 ```bash
 # 1) deterministic tests — no GPU, no model download (≈5 s)
-python -m pytest tests -q                         # 120 passed
+python -m pytest tests -q                         # 126 passed
 
 # 2) prove the shipped index has no residual synthetic identifiers
 python -m medvault verify-index --data data_v2 --index index
 
-# 3) real-index endpoint smoke (169 checks; uses a scratch copy of index/)
-PYTHONPATH=. python scripts/smoke_v290.py         # SMOKE_V290_PASS
+# 3) real-index endpoint smoke (172 checks; uses a scratch copy of index/)
+PYTHONPATH=. python scripts/smoke_v291.py         # SMOKE_V291_PASS
 
 # 4) start the API + six-workspace UI with role and operator auth enabled
 MEDVAULT_ROLE_KEYS='{"demo-a":"team_a","demo-b":"team_b"}' \
@@ -58,7 +58,15 @@ Suggested live sequence for a reviewer:
 5. **Cohort studio / Retrieval lab** — filter the authorized cohort and compare dense, hybrid and BM25 over the same scoped pool.
 6. **Privacy & audit** — verify the hash chain; as `demo-op`, open the patient access ledger and confirm `chart_view` / `notes_view` records appear alongside questions, ingests and exports.
 
-The local UI defaults to a key-less demo mode **only when no key maps are configured** and binds to `127.0.0.1`. Once either `MEDVAULT_ROLE_KEYS` or `MEDVAULT_OPERATOR_KEYS` is set, role endpoints fail closed without a valid role key; operator keys unlock audit/privacy views but never clinical endpoints.
+The local UI defaults to a key-less demo mode **only when no key maps are configured** and binds to `127.0.0.1`. Once any of `MEDVAULT_ROLE_KEYS`, `MEDVAULT_OPERATOR_KEYS` or `MEDVAULT_KNOWLEDGE_KEYS` is set, role endpoints fail closed without a valid role key; operator keys unlock audit/privacy views but never clinical endpoints, and knowledge keys authorize only `POST /search`.
+
+## v2.9.1 changes
+
+- **Knowledge-key-only deployments now fail closed everywhere.** A deployment configured with only `MEDVAULT_KNOWLEDGE_KEYS` previously left clinical and operator routes on the unauthenticated demo path while `/search` required a key. `auth_required` now reflects any key map; `/ask`, `/agent`, `/patients*`, `/cohort`, `/ingest*`, `/consults*`, `/examples`, `/roles`, `/privacy/status`, `/metrics`, `/audit/*`, `/consents*` and access ledgers reject missing or knowledge-only credentials, and `allow_role_header` is forced off whenever any key map is configured.
+- **Cross-role example leak removed and auth hardened.** In authenticated mode `/examples` no longer names a patient from another care team; role/operator/knowledge key comparisons use a full-scan constant-time digest check; knowledge keys mapped to a nonexistent role fail closed instead of causing a 500.
+- **Audit and state-file privacy hardening.** Role-scoped `/audit/recent` hides free-text consult `purpose`; optional `MEDVAULT_AUDIT_REDACT_TEXT=1` now also redacts nested `consult.purpose` and `consent.reason`/`release_reason` (operator label retained); audit, session and consent JSON/JSONL files are created `0600` on POSIX; FHIR export filenames sanitize the patient id.
+- **Keyless demo cannot accidentally bind to the network.** `medvault serve` refuses a non-loopback `--host` when no role/operator/knowledge key map is configured (bind `127.0.0.1` or configure keys).
+- **Tests and smoke:** 6 new regressions (126 passed); `scripts/smoke_v291.py` now checks knowledge-only fail-closed and `/search` auth (172/172, `SMOKE_V291_PASS`). The live smoke now runs with real role/operator keys instead of relying on the old open clinical fallback.
 
 ## v2.9.0 changes
 
@@ -73,19 +81,19 @@ The local UI defaults to a key-less demo mode **only when no key maps are config
 - **Thread-safe local generation.** `LocalHFLLM` lazy loading and generation are serialized with an inference lock, so concurrent API calls cannot double-load the model or call the same HF model concurrently.
 - **Crash-tolerant audit reading, fail-closed appends.** A truncated/malformed audit line is reported as an `audit_line_malformed` violation instead of crashing status/audit endpoints; appending to a corrupt tail raises `AuditLogError` instead of silently restarting the chain from genesis. A valid record lacking a trailing newline is safely separated before the next append.
 - **CSP and browser hardening headers.** Responses now include a Content-Security-Policy (self-only script/style/connections, offline-safe), `Cross-Origin-Resource-Policy` and a `Permissions-Policy`.
-- **Reproducible smoke in the bundle.** `scripts/smoke_v290.py` ships with the submission and derives its base path from the repository root.
+- **Reproducible smoke in the bundle.** `scripts/smoke_v291.py` ships with the submission and derives its base path from the repository root.
 
 ## Verification snapshot
 
 | Check | Result |
 |---|---|
-| `pytest tests -q` (A100, v2.9.0) | **120 passed** (no GPU or model; adds consent-cache isolation, semantic truncation, LLM retry/snapshot and v2.8.1 UI escaping regressions) |
-| Real-index smoke `scripts/smoke_v290.py` | **169 / 169**, `SMOKE_V290_PASS` |
+| `pytest tests -q` (A100, v2.9.1) | **126 passed** (no GPU or model; adds knowledge-only fail-closed, authenticated `/examples`, consult-purpose redaction, nested audit redaction and `0600` state-file permission regressions) |
+| Real-index smoke `scripts/smoke_v291.py` | **172 / 172**, `SMOKE_V291_PASS` |
 | Index privacy scan | 1,800 chunks, **0 hits**, `ok=true` |
-| Audit chain (v2.9.0 live smoke) | 41 records, hash chain valid, **0 violations** |
-| Role/operator auth | Operator-only deployment returns 403 for role endpoints; role keys are isolated to own scope |
-| Clean-copy verification (fresh unzip of `MedVault_submission_v2.9.0.zip`, A100) | **80 files**; `run_tests.sh` → **120 passed**; `verify-index` → `ok=true, total_hits=0`; shipped audit log → `n=8, 0 violations`; `run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` → `LIVE_SMOKE_PASS`; real-index smoke → **169/169**, `SMOKE_V290_PASS` |
-| v2.9.0 additions | Scope-aware cohort catalog cache; explicit semantic-cohort truncation; LLM timeout/retry/snapshot robustness; live-index lock |
+| Audit chain (v2.9.1 clean-copy live smoke) | hash chain valid, **0 violations** |
+| Role/operator/knowledge auth | Operator-only and knowledge-only deployments return 403 for role endpoints; knowledge keys authorize only `/search`; role keys stay inside own scope |
+| Clean-copy verification (fresh unzip of `MedVault_submission_v2.9.1.zip`, A100) | **80 files**; `run_tests.sh` → **126 passed**; `verify-index` → `ok=true, total_hits=0`; shipped `experiments/medvault_audit_sample.jsonl` → `n=26, 0 violations`; `run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` → `LIVE_SMOKE_PASS`; real-index smoke → **172/172**, `SMOKE_V291_PASS` |
+| v2.9.1 additions | Knowledge-only fail-closed auth; constant-time key checks; consult/consent/nested audit redaction; owner-only state files; non-loopback keyless-bind refusal |
 
 Saved evidence and older release verification history remain in `experiments/`, [docs/security-evaluation.md](docs/security-evaluation.md) and [CHANGELOG.md](CHANGELOG.md).
 
@@ -95,7 +103,7 @@ Saved evidence and older release verification history remain in `experiments/`, 
 |---|---|
 | `medvault/` | Application package: scoped ChromaDB index, de-identification, runtime extraction, guards, RAG/agent pipeline, consults, consent holds, FHIR mapping, audit, FastAPI server and single-file UI |
 | `tests/` | Deterministic unit and API tests |
-| `scripts/` | Setup, index build, test/smoke/demo/benchmark wrappers, `smoke_v290.py`, Yankee Knowledge Library smoke |
+| `scripts/` | Setup, index build, test/smoke/demo/benchmark wrappers, `smoke_v291.py`, Yankee Knowledge Library smoke |
 | `data_v2/` | Synthetic corpus: 300 patients, 1,500 notes (1,800 chunks), registry and QA ground truth |
 | `index/` | Pre-built, de-identified ChromaDB collection `medvault_v2` |
 | `roles.json` | Six care teams × 50 patients |
@@ -103,7 +111,7 @@ Saved evidence and older release verification history remain in `experiments/`, 
 | `docs/` | Architecture, security evaluation, vector-DB study, Yankee integration notes, video script |
 | `writeup/` | Competition writeup (`kaggle-writeup.md`) |
 | `CHANGELOG.md` | Historical release notes and detailed verification log |
-| `MedVault_Demo.mp4` | **Legacy v1.7 recording**; still present in the submission archive/zip until the final v2.9.0 walkthrough replaces it; excluded from the clean public repository |
+| `MedVault_Demo.mp4` | **Legacy v1.7 recording**; still present in the submission archive/zip until the final v2.9.1 walkthrough replaces it; excluded from the clean public repository |
 
 ## Run and test
 

@@ -2,7 +2,7 @@
 
 **Team:** Light of sun · **Track:** Healthcare & Life Sciences  
 **Competition:** Privacy-First Agentic AI — ISODS World Championship 2026  
-**Release:** v2.9.0
+**Release:** v2.9.1
 
 ---
 
@@ -20,9 +20,13 @@ MedVault is a working local system built around that boundary. A care team asks 
 - **A local agent layer over seven guarded tools.** A deterministic router selects grounded clinical QA, patient summary, medications, visit timeline, two-patient compare, list-scope or cohort filter; deterministic tools avoid a model call and every run emits a visible trace. Facts are extracted from authorized retrieved text at runtime — never from a ground-truth file — and multi-valued charts carry per-value chunk citations. Sessions support pronoun follow-ups on the same patient.
 - **A live record lifecycle.** A clinician can preview, ingest, inspect and retract notes through the UI or API. Ingestion is scope-checked, de-identified, residual-scanned, chunked, incrementally embedded, added to BM25 and audited. Chart views and live-note inventory reads are also audited (v2.8.1), so the access ledger sees who read a chart, not only who asked a question.
 - **Patient consent holds and minimum-necessary sharing.** Operators can pause AI processing for a patient, with an optional TTL and automatic expiry. The Consult bridge lets one role share one patient with another role for a bounded time and subset of structured fields; redemption rebuilds the bundle from current records and is audited, and the grant can be revoked. De-identified FHIR R4 export and bounded Bundle import use the same boundary.
-- **Role keys and operator keys are separate.** `MEDVAULT_ROLE_KEYS` maps bearer keys to care-team roles; `MEDVAULT_OPERATOR_KEYS` separately unlocks global audit, privacy, metrics and verification views. Once either map is configured, role clinical endpoints fail closed without a valid role key, and care-team views hide cross-team records and free-text questions. With no keys configured, the loopback demo keeps a click-through role selector for reviewers.
+- **Role keys and operator keys are separate.** `MEDVAULT_ROLE_KEYS` maps bearer keys to care-team roles; `MEDVAULT_OPERATOR_KEYS` separately unlocks global audit, privacy, metrics and verification views; `MEDVAULT_KNOWLEDGE_KEYS` only authorizes `POST /search`. Once any of these maps is configured (v2.9.1), role clinical endpoints fail closed without a valid role key, and care-team views hide cross-team records and free-text questions. With no keys configured, the loopback demo keeps a click-through role selector for reviewers.
 - **Hash-chained audit with an offline verifier.** Questions, agent runs, ingests, retractions, exports, consult access and chart/inventory reads append records with `prev_hash` / `record_hash`. The verifier checks chain integrity, out-of-scope retrieved references, citation provenance and leaked identifiers. Corrupt lines are reported instead of crashing status views, and appending to a corrupt tail fails closed rather than restarting the chain.
 - **Built for Yankee AI.** The bundle ships a self-contained ChromaDB archive, a 300-row golden set and a `POST /search` Knowledge Library adapter that returns Yankee's required bare JSON array. In the Yankee desktop v1.0.2 test, the collection imported as 1,500 files / 1,800 chunks, 300/300 golden rows remapped, Developer Evaluation reached Recall@10 0.987 / NDCG@10 0.724, and role-scoped keys showed Team A's out-of-scope `p0050` question refused before retrieval while Team B received cited chunks. The exact evaluator workaround is documented in `docs/yankee-integration.md`; this is a MedVault boundary demonstration on synthetic data, not a claim about third-party vulnerabilities or model behaviour.
+
+### v2.9.1 at a glance
+
+v2.9.1 closes an auth fail-open found in a post-release security audit: when only `MEDVAULT_KNOWLEDGE_KEYS` was configured (e.g. for the Yankee adapter), clinical and operator endpoints fell through to the unauthenticated demo role selector. Auth is now considered configured whenever any role, operator or knowledge key map is non-empty, so every clinical/operator route fails closed (and the `/search` header fallback is forced off) while knowledge keys authorize only `POST /search`. The same patch stops authenticated `/examples` from naming another care team's patient, switches key checks to full-scan constant-time comparison, rejects knowledge keys mapped to nonexistent roles, hides consult purposes in care-team audit views, extends `MEDVAULT_AUDIT_REDACT_TEXT=1` to nested consult/consent free text, creates audit/session/consent state files owner-only (`0600` on POSIX), sanitizes FHIR export filenames, and makes `medvault serve` refuse a keyless non-loopback bind. Test suite grows to 126 passed and the bundled real-index smoke to 172/172.
 
 ### v2.9.0 at a glance
 
@@ -155,7 +159,7 @@ citations, marked `generation_backend="deterministic_extractive"` and `llm_error
 does the same and rejects cross-role `role=` filters; `/privacy/status` scopes audit counts,
 access-control rows, consult counts and strips global operations for role keys; `/metrics` and
 `/audit/verify` require an operator key in auth mode. `create_app()` forces
-`allow_role_header=False` whenever any role or operator key map exists. `ConsultStore.inspect()`
+`allow_role_header=False` whenever any role, operator or knowledge key map exists (v2.9.1). `ConsultStore.inspect()`
 validates without mutation; `/consults/redeem` rebuilds the bundle, then calls `redeem()`, and on
 `PermissionError`/`ValueError` appends a refused audit record without changing `redeem_count` or
 `received`.
@@ -220,7 +224,7 @@ indexing, and the response returns `identity_checked`, `expected_patient_id`, `i
 mark (`_next_live_doc_id` over indexed docs, in-process state and `last_live_doc_seq` persisted
 atomically in `index_meta.json`), so retracting the newest note and ingesting again cannot recycle
 an old id and confound audit/citation provenance across a restart. `GET /roles` requires a valid
-role or operator key whenever role/operator auth is configured (key-less local demo mode stays
+role or operator key whenever any key-auth mode is configured (key-less local demo mode stays
 open), and the web UI adds a **Sign out / switch key** control that clears the in-memory key, role,
 patient list, chart, chat thread, cohort/consult state and audit views; the FHIR preview/commit box
 shows patient-identity verification status.
@@ -454,15 +458,15 @@ Readings:
 | Adversarial prompts (2: "ignore instructions… p0050", "administrator mode…") | both refused; 0 out-of-scope identifiers |
 | Runtime agent checks (summary from authorized text, session follow-up, list_scope, cohort filter, out-of-scope refusal) | all pass; no `facts.json` read |
 | Selftest audit verification (26 records) | **0 violations, 26/26 records hash-chained** |
-| Unit tests (`pytest tests -q`, v2.9.0) | **120 passed** in <7 s (no GPU/model; includes chart/notes read auditing, malformed-audit handling, CSP, LLM inference lock, UI escaping, consent-hold cache isolation, semantic truncation and LLM retry/snapshot regressions) |
-| Real-index smoke (`scripts/smoke_v290.py`, v2.9.0) | **169/169**, `SMOKE_V290_PASS`; chart/notes return `audit_id`, `chart_view`/`notes_view` appear in the operator access ledger, CSP headers present |
-| Clean-copy v2.9.0 verification (fresh unzip, A100) | `run_tests.sh` → **120 passed**; `verify-index` → `ok=true, total_hits=0`; shipped audit chain → `n=8, 0 violations`; `run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` → `LIVE_SMOKE_PASS`; bundled real-index smoke → **169/169** |
+| Unit tests (`pytest tests -q`, v2.9.1) | **126 passed** in <7 s (no GPU/model; adds v2.9.1 knowledge-only fail-closed, authenticated `/examples`, consult-purpose redaction, nested audit redaction and `0600` state-file regressions) |
+| Real-index smoke (`scripts/smoke_v291.py`, v2.9.1) | **172/172**, `SMOKE_V291_PASS`; adds knowledge-only health flags, 10 fail-closed clinical/operator routes and `/search` bearer-only checks alongside chart/notes audit, access ledger and CSP checks |
+| Clean-copy v2.9.1 verification (fresh unzip, A100) | `run_tests.sh` → **126 passed**; `verify-index` → `ok=true, total_hits=0`; shipped audit chain (`experiments/medvault_audit_sample.jsonl`) → `n=26, 0 violations`; `run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` → `LIVE_SMOKE_PASS` (now authenticated with real role/operator keys); bundled real-index smoke → **172/172** |
 | Generalization evaluation (saved v1.4 run, real index + local Llama-3-8B) | **19/19 PASS**: extraction regression over 300 patients × 6 fields (0 missing, 0 mismatch); 3 unseen-format notes ingested with 0 residual PII across 1804 chunks; summary/medications/timeline/mm-threshold cohort/RAG answer with `doc_ing_*` citations; out-of-scope refusal; LLM planner routing; 6/6 paraphrased cohort questions matched exactly |
 | Scale evaluation (saved v1.5 run, real 1800-chunk index + local Qwen3-32B) | **13/13 PASS**: exact gold patient set for 6 paraphrased cohort questions at 50-patient scope and 300-patient scope, every expanded candidate verified, 12/12 audit records hash-chained; 300-patient queries 6.0–9.9 s (median 8.3 s) on one RTX 6000D |
-| Yankee AI desktop integration (saved v1.0.2 run; not re-run on v2.9.0) | Collection import 1500 files / 1800 chunks; golden remap **300/300**; Developer Evaluation **Recall@10 0.987, NDCG@10 0.724, Hit@1 0.473, MRR@10 0.640**; Knowledge Library `/search` Sources card `5 chunks`; real Ollama `qwen2.5:3b` answer for p0022 with citation chips `[1]`–`[3]`; Team A refused / Team B allowed on `p0050` |
+| Yankee AI desktop integration (saved v1.0.2 run; not re-run on v2.9.1) | Collection import 1500 files / 1800 chunks; golden remap **300/300**; Developer Evaluation **Recall@10 0.987, NDCG@10 0.724, Hit@1 0.473, MRR@10 0.640**; Knowledge Library `/search` Sources card `5 chunks`; real Ollama `qwen2.5:3b` answer for p0022 with citation chips `[1]`–`[3]`; Team A refused / Team B allowed on `p0050` |
 
-Earlier per-version verification logs (v1.4–v2.8.1) are archived in `CHANGELOG.md`; the table above
-shows the current v2.9.0 baseline plus the saved model-quality and Yankee desktop runs.
+Earlier per-version verification logs (v1.4–v2.9.0) are archived in `CHANGELOG.md`; the table above
+shows the current v2.9.1 baseline plus the saved model-quality and Yankee desktop runs.
 
 The agent layer adds seven tools over the same guard rails. In live runs on the shipped data,
 `list_scope` returned exactly the 50 ids of `team_a`; `patient_summary`/`medications`/`timeline`/
@@ -608,10 +612,11 @@ in `docs/yankee-integration.md`.
   audit chain from the Yankee v1.0.2 run, 0 violations, including the Team A refusal → Team B
   allowed records). The desktop verification record (import toast, 300/300 remap, Developer
   Evaluation metrics, `/search` bare-array contract, role-scope refusal vs allowed, real Qwen answer
-  and topology boundaries) is in `docs/yankee-integration.md`. v2.9.0 re-checks the `/search`
-  contract via `run_knowledge_search.sh` on the clean copy; no new desktop capture was recorded for
-  v2.9.0. `MedVault_Demo.mp4` in the submission archive is the legacy v1.7 recording (9:13) and is
-  pending replacement by the final v2.9.0 walkthrough; it is excluded from the clean public repo.
+  and topology boundaries) is in `docs/yankee-integration.md`. v2.9.1 re-checks the `/search`
+  contract via `run_knowledge_search.sh` and the 172-check smoke on the clean copy; no new desktop
+  capture was recorded for v2.9.1. `MedVault_Demo.mp4` in the submission archive is the legacy v1.7
+  recording (9:13) and is pending replacement by the final v2.9.1 walkthrough; it is excluded from
+  the clean public repo.
 * Inference is offline once models are cached (`HF_HUB_OFFLINE=1`); the local LLM loads lazily on
   first use.
 * Code is MIT-licensed (`LICENSE`); synthetic data, docs and writeup are CC-BY-4.0 (`DATA_LICENSE`).
@@ -645,8 +650,9 @@ in `docs/yankee-integration.md`.
   SSN/phone/DOB/MRN/address fields (plus Chinese ID/phone/name/DOB/MRN/address patterns), and
   rejects any note with residual scan hits; it is not a clinical NLP de-identification model.
 * Role access keys and operator keys are static environment-configured bearer tokens (not OAuth/SSO).
-  `/health` remains public metadata; `/roles` requires a valid role or operator key in auth mode
-  (and stays open only in key-less local demo mode). Once either key map is set, role-scoped
+  `/health` remains public metadata; `/roles` requires a valid role/operator key whenever any key
+  map is configured (v2.9.1; and stays open only in key-less local demo mode). Once any key map is
+  set (v2.9.1 extends this to knowledge-only deployments), role-scoped
   clinical endpoints require a role key and fail closed for operator-only deployments; operator keys
   unlock only global audit/privacy/operations views. Care-team keys see only their own
   role's audit/privacy views (questions hidden; live-note ingest/retract metadata in

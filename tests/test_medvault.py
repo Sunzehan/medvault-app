@@ -677,7 +677,7 @@ def test_rest_knowledge_endpoint_bearer_and_role_header(tmp_path):
     client = TestClient(create_app(engine, MedVaultAgent(engine, facts=FACTS),
                                    knowledge_keys={"secret-a": "team_a"}))
     h = client.get("/health").json()
-    assert h["version"] == "2.9.0" and h["knowledge_library"]["endpoint"] == "/search"
+    assert h["version"] == "2.9.1" and h["knowledge_library"]["endpoint"] == "/search"
     assert {"dense", "hybrid", "bm25"} <= set(h["retrieval_modes"])
     payload = {"query": "What is the diagnosis for patient p0001?", "top_k": 2}
     assert client.post("/search", json=payload).status_code == 403
@@ -885,7 +885,7 @@ def test_rest_role_key_auth_session_and_ingest(tmp_path):
         role_keys={"secret-a": "team_a", "secret-b": "team_b"},
         operator_keys={"op-secret": "auditor"}))
     h = client.get("/health").json()
-    assert h["version"] == "2.9.0" and h["auth_required"] is True
+    assert h["version"] == "2.9.1" and h["auth_required"] is True
     assert h["role_auth"] is True
     assert h["operator_auth"] is True
     assert client.get("/auth/me", headers={"Authorization": "Bearer wrong"}).status_code == 403
@@ -1526,7 +1526,7 @@ def test_rest_audit_filters_console_details_and_privacy_status(tmp_path):
         "endpoint": "agent", "limit": 100}).json()["n_matched"] >= 1
 
     ps = client.get("/privacy/status").json()
-    assert ps["version"] == "2.9.0"
+    assert ps["version"] == "2.9.1"
     ac = ps["access_control"]
     assert ac["mode"] == "role_header"
     assert {r["role"] for r in ac["bound_roles"]} == {"team_a", "team_b"}
@@ -3142,7 +3142,7 @@ def test_patient_notes_inventory_and_request_body_limit(tmp_path):
                                     role_keys={"ka": "team_a"},
                                     max_body_bytes=800))
     lh = limited.get("/health").json()
-    assert lh["version"] == "2.9.0" and lh["limits"]["max_body_bytes"] == 800
+    assert lh["version"] == "2.9.1" and lh["limits"]["max_body_bytes"] == 800
     big = limited.post("/ask", headers=ha, json={
         "role": "team_a", "question": "x" * 1200})
     assert big.status_code == 413 and "too large" in big.json()["detail"]
@@ -3322,7 +3322,7 @@ def test_operator_only_auth_fails_closed_for_role_endpoints(tmp_path):
     ho = {"Authorization": "Bearer op"}
 
     h = client.get("/health").json()
-    assert h["version"] == "2.9.0"
+    assert h["version"] == "2.9.1"
     assert h["auth_required"] is True
     assert h["role_auth"] is False and h["operator_auth"] is True
 
@@ -3372,7 +3372,7 @@ def test_operator_only_auth_fails_closed_for_role_endpoints(tmp_path):
     ps = client.get("/privacy/status", headers=ho)
     assert ps.status_code == 200
     psj = ps.json()
-    assert psj["version"] == "2.9.0"
+    assert psj["version"] == "2.9.1"
     ac = psj["access_control"]
     assert ac["mode"] == "operator_keys" and ac["operator_keys"] == 1
     assert ac["scope"] == "operator"
@@ -3932,3 +3932,177 @@ def test_local_hf_snapshot_selection_is_deterministic(tmp_path):
 
     with pytest.raises(FileNotFoundError):
         llm_mod._resolve_hf_snapshot(str(tmp_path / "missing"), "models--fake--llama")
+
+
+# ------------------------------------------------------------- v2.9.1 tests
+
+def test_knowledge_keys_only_fails_closed_on_all_clinical_and_operator_routes(tmp_path):
+    """A deployment configured with only knowledge keys must not open the demo role path."""
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+    from medvault.server import create_app
+
+    engine, index, llm, registry, roles, audit_path = make_engine(tmp_path)
+    # Explicitly request allow_role_header=True: knowledge keys must still force it off.
+    client = TestClient(create_app(
+        engine, MedVaultAgent(engine),
+        knowledge_keys={"kn-a": "team_a"},
+        allow_role_header=True))
+    hk = {"Authorization": "Bearer kn-a"}
+
+    h = client.get("/health").json()
+    assert h["auth_required"] is True
+    assert h["role_auth"] is False and h["operator_auth"] is False
+    assert h["knowledge_auth"] is True
+    assert h["knowledge_library"]["role_header_allowed"] is False
+
+    # Knowledge key authenticates /search only.
+    sr = client.post("/search", headers=hk, json={"query": "multiple sclerosis", "top_k": 3})
+    assert sr.status_code == 200 and isinstance(sr.json(), list) and sr.json()
+    # Header-role fallback is closed for /search when knowledge keys are configured.
+    assert client.post("/search", headers={"X-MedVault-Role": "team_a"},
+                       json={"query": "multiple sclerosis"}).status_code == 403
+    # Knowledge key itself is not a clinical/operator credential.
+    assert client.get("/auth/me", headers=hk).status_code == 403
+
+    body = {"role": "team_a", "question": "What diagnosis for patient p0001?",
+            "patient_id": "p0001", "text": "Visit date 2026-06-01.", "to_role": "team_b",
+            "purpose": "review"}
+    checks = [
+        ("post", "/ask", {"json": body}),
+        ("post", "/agent", {"json": {"role": "team_a", "question": "Summarize p0001"}}),
+        ("post", "/ingest", {"json": body}),
+        ("post", "/cohort", {"json": {"role": "team_a"}}),
+        ("post", "/consults", {"json": body}),
+        ("get", "/patients", {"params": {"role": "team_a"}}),
+        ("get", "/patients/p0001/chart", {"params": {"role": "team_a"}}),
+        ("get", "/patients/p0001/notes", {"params": {"role": "team_a"}}),
+        ("get", "/examples", {"params": {"role": "team_a"}}),
+        ("get", "/roles", {}),
+        ("get", "/consults", {"params": {"role": "team_a"}}),
+        ("get", "/privacy/status", {}),
+        ("get", "/metrics", {}),
+        ("get", "/audit/recent", {}),
+        ("get", "/audit/insights", {}),
+        ("get", "/audit/verify", {}),
+        ("get", "/consents", {}),
+        ("get", "/patients/p0001/access-ledger", {}),
+    ]
+    for method, path, kw in checks:
+        r = getattr(client, method)(path, **kw)
+        assert r.status_code == 403, (method, path, r.status_code, r.text[:120])
+        r2 = getattr(client, method)(path, headers=hk, **kw)
+        assert r2.status_code == 403, (method, path, "knowledge-key", r2.status_code, r2.text[:120])
+
+    # A knowledge key mapped to a nonexistent role is rejected, not a 500.
+    client2 = TestClient(create_app(
+        engine, MedVaultAgent(engine),
+        knowledge_keys={"kn-ghost": "ghost_role", "kn-a": "team_a"}))
+    assert client2.post("/search", headers={"Authorization": "Bearer kn-ghost"},
+                        json={"query": "multiple sclerosis"}).status_code == 403
+    assert client2.post("/search", headers={"Authorization": "Bearer kn-a"},
+                        json={"query": "multiple sclerosis"}).status_code == 200
+
+
+def test_authenticated_examples_do_not_leak_other_role_patient_ids(tmp_path):
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+    from medvault.server import create_app
+
+    engine, index, llm, registry, roles, audit_path = make_engine(tmp_path)
+    client = TestClient(create_app(
+        engine, MedVaultAgent(engine),
+        role_keys={"ka": "team_a", "kb": "team_b"},
+        operator_keys={"op": "auditor"}))
+    r = client.get("/examples", params={"role": "team_a"},
+                   headers={"Authorization": "Bearer ka"})
+    assert r.status_code == 200
+    blob = json.dumps(r.json())
+    assert "p0002" not in blob
+    # Demo mode still includes the out-of-scope refusal example (regression guard).
+    demo = TestClient(create_app(engine, MedVaultAgent(engine)))
+    assert "p0002" in json.dumps(demo.get("/examples", params={"role": "team_a"}).json())
+
+
+def test_role_audit_view_redacts_consult_purpose(tmp_path):
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+    from medvault.consults import ConsultStore
+    from medvault.server import create_app
+
+    engine, index, llm, registry, roles, audit_path = make_engine(tmp_path)
+    cs = ConsultStore(path=str(tmp_path / "consults.json"))
+    client = TestClient(create_app(
+        engine, MedVaultAgent(engine),
+        role_keys={"ka": "team_a", "kb": "team_b"},
+        operator_keys={"op": "auditor"}, consult_store=cs))
+    ha = {"Authorization": "Bearer ka"}
+    ho = {"Authorization": "Bearer op"}
+    created = client.post("/consults", headers=ha, json={
+        "role": "team_a", "patient_id": "p0001", "to_role": "team_b",
+        "purpose": "secret specialist referral phrase"})
+    assert created.status_code == 200
+    role_rows = client.get("/audit/recent", headers=ha,
+                           params={"action": "consult_create"}).json()["records"]
+    assert role_rows and role_rows[-1]["consult"].get("purpose_redacted") is True
+    assert "purpose" not in role_rows[-1]["consult"]
+    assert "secret specialist referral phrase" not in json.dumps(role_rows)
+    op_rows = client.get("/audit/recent", headers=ho,
+                         params={"action": "consult_create"}).json()["records"]
+    assert op_rows and op_rows[-1]["consult"]["purpose"] == "secret specialist referral phrase"
+
+
+def test_audit_redaction_covers_nested_consult_and_consent_free_text(tmp_path, monkeypatch):
+    monkeypatch.setenv("MEDVAULT_AUDIT_REDACT_TEXT", "1")
+    p = tmp_path / "audit.jsonl"
+    append_record(str(p), {
+        "id": "r1", "role": "team_a", "question": "what diagnosis?",
+        "consult": {"consult_id": "c1", "purpose": "secret consult purpose",
+                    "to_role": "team_b"},
+        "consent": {"patient_id": "p0001", "reason": "secret hold reason",
+                    "release_reason": "secret release reason", "actor": "auditor"},
+        "retrieved": [], "citations": [],
+    })
+    stored = read_records(str(p))[0]
+    raw = p.read_text(encoding="utf-8")
+    for secret in ("what diagnosis?", "secret consult purpose",
+                   "secret hold reason", "secret release reason"):
+        assert secret not in raw
+    assert stored["question"].startswith("[redacted sha256=")
+    assert stored["consult"]["consult_id"] == "c1"
+    assert stored["consult"]["purpose"].startswith("[redacted sha256=")
+    assert stored["consult"]["to_role"] == "team_b"
+    assert stored["consent"]["reason"].startswith("[redacted sha256=")
+    assert stored["consent"]["release_reason"].startswith("[redacted sha256=")
+    assert stored["consent"]["actor"] == "auditor"
+    assert set(stored["redacted_fields"]) == {
+        "question", "consult.purpose", "consent.reason", "consent.release_reason"}
+
+
+@pytest.mark.skipif(__import__("os").name != "posix", reason="POSIX permission bits")
+def test_sensitive_state_files_are_created_owner_only(tmp_path):
+    from medvault.consent import ConsentStore
+    from medvault.audit import append_record
+
+    audit_p = tmp_path / "audit.jsonl"
+    append_record(str(audit_p), {"id": "a", "role": "team_a", "question": "q",
+                                 "answer": "a", "retrieved": [], "citations": []})
+    assert (audit_p.stat().st_mode & 0o777) == 0o600
+
+    sess_p = tmp_path / "sessions.json"
+    SessionStore(path=str(sess_p)).ensure("sess-perm-1", "team_a")
+    assert (sess_p.stat().st_mode & 0o777) == 0o600
+
+    consent_p = tmp_path / "consents.json"
+    ConsentStore(path=str(consent_p)).hold("p0001", "patient objection", actor="auditor")
+    assert (consent_p.stat().st_mode & 0o777) == 0o600
+
+
+def test_cli_refuses_keyless_non_loopback_bind():
+    from medvault.cli import _is_loopback_host
+    assert _is_loopback_host("127.0.0.1") and _is_loopback_host("localhost")
+    assert _is_loopback_host("::1")
+    assert not _is_loopback_host("0.0.0.0") and not _is_loopback_host("192.168.1.10")

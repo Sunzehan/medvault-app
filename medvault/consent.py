@@ -173,6 +173,10 @@ class ConsentStore:
         }
         tmp.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
                        encoding="utf-8")
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
         os.replace(tmp, p)
 
     @staticmethod

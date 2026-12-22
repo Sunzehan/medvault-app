@@ -4,7 +4,34 @@ This file preserves the detailed release-by-release notes and verification log f
 
 ---
 
-# v2.9.0 (current)
+# v2.9.1 (current)
+
+- Security audit fix: a deployment configured with only `MEDVAULT_KNOWLEDGE_KEYS` used to leave
+  clinical and operator endpoints on the unauthenticated demo path while `/search` required a key.
+  Auth is now considered configured when any of role, operator or knowledge key maps is non-empty:
+  `/ask`, `/agent`, `/patients*`, `/cohort`, `/ingest*`, `/consults*`, `/examples`, `/roles`,
+  `/privacy/status`, `/metrics`, `/audit/*`, `/consents*` and access ledgers fail closed without a
+  valid role/operator credential, `/health` reports `auth_required=true` plus `knowledge_auth`, and
+  `allow_role_header` is forced off for any key map (even if requested `True`).
+- Authenticated `/examples` no longer exposes a real patient id from another care team; the
+  out-of-scope refusal example remains only in the keyless local demo.
+- Role/operator/knowledge key lookups now use full-scan constant-time digest comparison; a knowledge
+  key mapped to an unknown role fails closed (403) instead of raising a 500.
+- Privacy hardening: role-scoped `/audit/recent` hides consult `purpose` (`purpose_redacted: true`);
+  `MEDVAULT_AUDIT_REDACT_TEXT=1` also redacts nested `consult.purpose` and
+  `consent.reason`/`consent.release_reason`; audit JSONL/lock, session JSON and consent JSON files are
+  created owner-only (`0600` on POSIX); FHIR export filenames sanitize the patient id.
+- `medvault serve` refuses a non-loopback `--host` when no key map is configured (keyless demo is
+  loopback-only; configure keys or bind `127.0.0.1`).
+- Tests/smoke: 6 new regression tests (**126 passed**), `scripts/smoke_v291.py` (**172/172**,
+  `SMOKE_V291_PASS`); live smoke now authenticates with real role/operator keys instead of relying
+  on the old fail-open demo fallback. Clean-copy verification of `MedVault_submission_v2.9.1.zip`
+  on A100: 80 files, 126 passed, `verify-index` 0 hits, shipped audit sample `n=26` 0 violations,
+  `KNOWLEDGE_SEARCH_PASS`, `LIVE_SMOKE_PASS`.
+
+---
+
+# v2.9.0
 
 - Fixed a consent-hold cache isolation bug: the scope catalog cache was keyed only by
   `(role, index revision)`, so a hold/release (which changes the effective scope without bumping

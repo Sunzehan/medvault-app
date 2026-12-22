@@ -115,6 +115,10 @@ def cmd_benchmark(args):
     print(format_tables(res))
 
 
+def _is_loopback_host(host):
+    return str(host or "").strip().lower() in ("127.0.0.1", "localhost", "::1")
+
+
 def cmd_serve(args):
     import uvicorn
     from .agent import MedVaultAgent, SessionStore
@@ -125,6 +129,12 @@ def cmd_serve(args):
     agent = MedVaultAgent(engine)
     role_keys = parse_key_map(os.environ.get("MEDVAULT_ROLE_KEYS", ""))
     operator_keys = parse_key_map(os.environ.get("MEDVAULT_OPERATOR_KEYS", ""))
+    knowledge_keys = parse_key_map()
+    if not (role_keys or operator_keys or knowledge_keys) and not _is_loopback_host(args.host):
+        raise SystemExit(
+            "refusing to bind the keyless demo server to a non-loopback host "
+            f"({args.host!r}); configure MEDVAULT_ROLE_KEYS / MEDVAULT_OPERATOR_KEYS / "
+            "MEDVAULT_KNOWLEDGE_KEYS or bind 127.0.0.1")
     session_path = (args.session_file or os.environ.get("MEDVAULT_SESSION_FILE", "")
                     or (str(Path(args.audit_log).with_name("sessions.json"))
                         if args.audit_log and not args.no_audit else ""))
@@ -136,7 +146,7 @@ def cmd_serve(args):
     consult_store = ConsultStore(path=consult_path)
     allow_role_header = os.environ.get("MEDVAULT_ALLOW_ROLE_HEADER", "0").strip().lower() in (
         "1", "true", "yes", "on")
-    app = create_app(engine, agent, knowledge_keys=parse_key_map(), role_keys=role_keys,
+    app = create_app(engine, agent, knowledge_keys=knowledge_keys, role_keys=role_keys,
                      session_store=sessions, allow_role_header=allow_role_header,
                      consult_store=consult_store, operator_keys=operator_keys)
     uvicorn.run(app, host=args.host, port=args.port)

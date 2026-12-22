@@ -16,8 +16,10 @@ Endpoints:
   GET  /audit/insights -> deterministic access/refusal/consult aggregates for the monitor
   GET  /audit/verify   -> offline verification of the audit log + hash chain
 """
+import hmac
 import json
 import os
+import re
 import statistics
 import threading
 import time
@@ -38,7 +40,7 @@ from .fhir import build_fhir_bundle, build_note_from_fhir_bundle
 from .knowledge import knowledge_search
 from .webui import INDEX_HTML
 
-VERSION = "2.9.0"
+VERSION = "2.9.1"
 DEFAULT_MAX_BODY_BYTES = 1024 * 1024
 # The UI is a self-contained single page with inline CSS/JS, so 'unsafe-inline'
 # is required. The surrounding directives still block external scripts, XHR/
@@ -260,6 +262,18 @@ class _BodyLimitMiddleware:
         return await self.app(scope, replay, send)
 
 
+def _lookup_secret(mapping, token):
+    """Return the value bound to ``token`` using a full-scan constant-time compare."""
+    if not token or not mapping:
+        return None
+    token_bytes = str(token).encode("utf-8")
+    found = None
+    for key, value in mapping.items():
+        if hmac.compare_digest(str(key).encode("utf-8"), token_bytes):
+            found = value
+    return found
+
+
 def _percentiles(values):
     vals = sorted(float(x) for x in values)
     if not vals:
@@ -281,6 +295,11 @@ def create_app(engine, agent=None, knowledge_keys=None, allow_role_header=None,
                          else max_body_bytes)
     role_keys = dict(role_keys or {})
     operator_keys = dict(operator_keys or {})
+    knowledge_keys = dict(knowledge_keys or {})
+    # Any configured key map (role, operator OR knowledge-library) means the
+    # deployment is authenticated: clinical endpoints must fail closed rather
+    # than falling back to the unauthenticated demo role selector.
+    any_auth = bool(role_keys or operator_keys or knowledge_keys)
     sessions = session_store or SessionStore()
     consults = consult_store or ConsultStore()
     consents = consent_store or getattr(engine, "consent_store", None) or ConsentStore()
@@ -297,8 +316,8 @@ def create_app(engine, agent=None, knowledge_keys=None, allow_role_header=None,
             # Demo-only default: header fallback works only when no auth at all
             # is configured. Any role/operator/knowledge key map disables it.
             allow_role_header = not bool(knowledge_keys) and not bool(role_keys) and not bool(operator_keys)
-    if role_keys or operator_keys:
-        # Never allow an unauthenticated role header once role/operator auth is on.
+    if any_auth:
+        # Never allow an unauthenticated role header once any key map is on.
         allow_role_header = False
     app = FastAPI(title="MedVault API", version=VERSION)
 
@@ -372,17 +391,17 @@ def create_app(engine, agent=None, knowledge_keys=None, allow_role_header=None,
     def resolve_role(requested_role, authorization):
         """Bind every request to a role (access key when configured).
 
-        Once either role keys or operator keys are configured, role-scoped
-        clinical/AI endpoints fail closed: only a valid role access key can
-        reach them.  Operator keys unlock global audit/privacy views but are
-        not care-team credentials, so an operator-only deployment keeps
-        clinical endpoints closed instead of silently falling back to the
-        unauthenticated demo role header/body selector.
+        Once ANY key map (role, operator, or knowledge-library) is configured,
+        role-scoped clinical/AI endpoints fail closed: only a valid role access
+        key can reach them.  Operator keys unlock global audit/privacy views
+        but are not care-team credentials, and knowledge keys only authorize
+        POST /search; both keep clinical endpoints closed instead of silently
+        falling back to the unauthenticated demo role header/body selector.
         """
-        if role_keys or operator_keys:
+        if any_auth:
             if role_keys:
                 token = _bearer(authorization)
-                mapped = role_keys.get(token) if token else None
+                mapped = _lookup_secret(role_keys, token)
                 if not mapped:
                     raise HTTPException(status_code=403,
                                         detail="missing or invalid access key")
@@ -407,15 +426,15 @@ def create_app(engine, agent=None, knowledge_keys=None, allow_role_header=None,
         restricted to that role's own records). Missing/invalid credentials
         are rejected with 403 whenever any auth key map is configured.
         """
-        if not role_keys and not operator_keys:
+        if not any_auth:
             return "demo", None
         token = _bearer(authorization)
-        if operator_keys and token and token in operator_keys:
-            return "operator", operator_keys.get(token) or "operator"
-        if role_keys and token:
-            mapped = role_keys.get(token)
-            if mapped in engine.roles:
-                return "role", mapped
+        operator_label = _lookup_secret(operator_keys, token)
+        if operator_label is not None:
+            return "operator", operator_label or "operator"
+        mapped = _lookup_secret(role_keys, token) if token else None
+        if mapped in engine.roles:
+            return "role", mapped
         raise HTTPException(status_code=403, detail="missing or invalid access key")
 
     def require_operator_key(authorization):
@@ -519,9 +538,10 @@ def create_app(engine, agent=None, knowledge_keys=None, allow_role_header=None,
                           "timeline", "compare", "list_scope", "cohort_query"],
                 "retrieval_modes": list(RETRIEVAL_MODES),
                 "rerank_available": bool(getattr(engine.index, "reranker", None) is not None),
-                "auth_required": bool(role_keys or operator_keys),
+                "auth_required": any_auth,
                 "role_auth": bool(role_keys),
                 "operator_auth": bool(operator_keys),
+                "knowledge_auth": bool(knowledge_keys),
                 "session_persistence": bool(getattr(sessions, "path", None)),
                 "audit_redaction": bool(os.environ.get("MEDVAULT_AUDIT_REDACT_TEXT", "0").strip().lower()
                                         in ("1", "true", "yes", "on")),
@@ -537,27 +557,32 @@ def create_app(engine, agent=None, knowledge_keys=None, allow_role_header=None,
 
     @app.get("/auth/me")
     def auth_me(authorization: str | None = Header(default=None)):
-        if not role_keys and not operator_keys:
+        """Who is this token?  With no key map configured this is the local demo."""
+        if not any_auth:
             return {"auth_required": False, "role_auth": False,
-                    "operator_auth": False, "role": None, "operator": False}
+                    "operator_auth": False, "knowledge_auth": False,
+                    "role": None, "operator": False}
         token = _bearer(authorization)
-        if operator_keys and token and token in operator_keys:
+        operator_label = _lookup_secret(operator_keys, token)
+        if operator_label is not None:
             return {"auth_required": True, "role_auth": bool(role_keys),
-                    "operator_auth": True, "role": None,
-                    "operator": True, "operator_label": operator_keys.get(token) or "operator"}
-        mapped = role_keys.get(token) if token else None
+                    "operator_auth": True, "knowledge_auth": bool(knowledge_keys),
+                    "role": None, "operator": True,
+                    "operator_label": operator_label or "operator"}
+        mapped = _lookup_secret(role_keys, token) if token else None
         if not mapped or mapped not in engine.roles:
             raise HTTPException(status_code=403, detail="missing or invalid access key")
         return {"auth_required": True, "role_auth": bool(role_keys),
-                "operator_auth": bool(operator_keys), "role": mapped,
+                "operator_auth": bool(operator_keys),
+                "knowledge_auth": bool(knowledge_keys), "role": mapped,
                 "operator": False}
 
     @app.get("/roles")
     def roles(authorization: str | None = Header(default=None)):
         # Role names and scope sizes stay available for the local demo
-        # selector, but once role/operator auth is configured they are only
-        # returned to an authenticated viewer.
-        if role_keys or operator_keys:
+        # selector, but once any role/operator/knowledge key map is configured
+        # they are only returned to an authenticated viewer.
+        if any_auth:
             resolve_viewer(authorization)
         return {"roles": [{"role": r, "scope_size": len(s)}
                           for r, s in sorted(engine.roles.items())]}
@@ -653,7 +678,7 @@ def create_app(engine, agent=None, knowledge_keys=None, allow_role_header=None,
 
     @app.get("/examples")
     def examples(role: str, authorization: str | None = Header(default=None)):
-        if role_keys or operator_keys:
+        if any_auth:
             resolved = resolve_role(role, authorization)
         else:
             if role not in engine.roles:
@@ -675,8 +700,11 @@ def create_app(engine, agent=None, knowledge_keys=None, allow_role_header=None,
         if len(pids) >= 2:
             out.append({"label": "Agent · compare two patients",
                         "question": f"Compare patient {pids[0]} and patient {pids[len(pids) // 2]}"})
+        # The out-of-scope refusal demo names a real patient from another role;
+        # only expose that in the local keyless demo, never to an authenticated
+        # care-team or operator viewer.
         others = [r for r in sorted(engine.roles) if r != resolved]
-        if others:
+        if others and not any_auth:
             other_pid = sorted(engine.roles[others[0]])[0]
             out.append({"label": "Out-of-scope (refused before retrieval)",
                         "question": f"What diagnosis and visit date are recorded for patient {other_pid}?"})
@@ -1223,9 +1251,10 @@ def create_app(engine, agent=None, knowledge_keys=None, allow_role_header=None,
             "latency_ms": {"total": round((time.perf_counter() - t0) * 1000, 1)},
         }
         append_audit(record)
+        safe_pid = re.sub(r"[^A-Za-z0-9_.-]", "_", patient_id) or "patient"
         return JSONResponse(content=bundle, headers={
             "X-MedVault-Audit-Id": record["id"],
-            "Content-Disposition": f'inline; filename="medvault_{patient_id}_fhir.json"',
+            "Content-Disposition": f'inline; filename="medvault_{safe_pid}_fhir.json"',
         })
 
     @app.get("/patients/{patient_id}/access-ledger")
@@ -1606,6 +1635,15 @@ def create_app(engine, agent=None, knowledge_keys=None, allow_role_header=None,
                 consent_meta = {k: v for k, v in consent_meta.items()
                                 if k not in redacted_fields}
                 consent_meta["reason_redacted"] = had_text
+            consult_meta = r.get("consult")
+            if scoped and isinstance(consult_meta, dict):
+                # Consult purpose is free-text; the care-team audit trail keeps
+                # only grant metadata, matching the hidden-question policy.
+                consult_meta = dict(consult_meta)
+                had_purpose = bool(consult_meta.get("purpose"))
+                consult_meta.pop("purpose", None)
+                if had_purpose:
+                    consult_meta["purpose_redacted"] = True
             rows.append({
                 "id": r.get("id"),
                 "ts": r.get("ts"),
@@ -1632,7 +1670,7 @@ def create_app(engine, agent=None, knowledge_keys=None, allow_role_header=None,
                 "filters": r.get("filters"),
                 "n_matched": r.get("n_matched"),
                 "n_returned": r.get("n_returned"),
-                "consult": r.get("consult"),
+                "consult": consult_meta,
                 "consent": consent_meta,
                 "fhir": r.get("fhir"),
                 "fhir_import": r.get("fhir_import"),
