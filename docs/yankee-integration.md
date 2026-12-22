@@ -6,12 +6,17 @@ loopback tunnels connect it to the A100 host that runs the MedVault FastAPI serv
 (`qwen2.5:3b` on GPU 1). This is a controlled on-premises-style demo, **not** a claim that the
 entire stack runs on one laptop with networking disabled. No external cloud service is used.
 
-**v2.8.1 status.** The v2.8.1 changes are server-side (audited chart/inventory reads, audit-tail
-handling, local-LLM lock, CSP) and do not change the `/search` contract. The adapter was re-checked
-inside the v2.8.1 clean copy with `scripts/run_knowledge_search.sh` (`KNOWLEDGE_SEARCH_PASS`), but
-the desktop capture was **not** re-run for v2.8.1 to avoid loading the local machine. The desktop
-metrics below remain evidence for the v1.0.2 desktop run on the same synthetic collection, not a new
-v2.8.1 desktop session.
+**v2.9.0 status.** The v2.9.0 changes are server-side (scope-aware cohort catalog cache, explicit
+semantic-cohort truncation, LLM timeout/retry and deterministic HF snapshot selection, live-index
+concurrency lock) and do not change the `/search` contract. The adapter is re-checked inside the
+v2.9.0 clean copy with `scripts/run_knowledge_search.sh` (`KNOWLEDGE_SEARCH_PASS`), but the desktop
+capture was **not** re-run for v2.9.0 to avoid loading the local machine. The desktop metrics below
+remain evidence for the v1.0.2 desktop run on the same synthetic collection, not a new v2.9.0
+desktop session.
+
+**v2.8.1 status (historical).** The v2.8.1 changes were server-side (audited chart/inventory reads,
+audit-tail handling, local-LLM lock, CSP) and did not change the `/search` contract; the adapter
+had been re-checked inside the v2.8.1 clean copy, while the desktop capture was not re-run then.
 
 ## What is shipped
 

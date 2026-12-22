@@ -677,7 +677,7 @@ def test_rest_knowledge_endpoint_bearer_and_role_header(tmp_path):
     client = TestClient(create_app(engine, MedVaultAgent(engine, facts=FACTS),
                                    knowledge_keys={"secret-a": "team_a"}))
     h = client.get("/health").json()
-    assert h["version"] == "2.8.1" and h["knowledge_library"]["endpoint"] == "/search"
+    assert h["version"] == "2.9.0" and h["knowledge_library"]["endpoint"] == "/search"
     assert {"dense", "hybrid", "bm25"} <= set(h["retrieval_modes"])
     payload = {"query": "What is the diagnosis for patient p0001?", "top_k": 2}
     assert client.post("/search", json=payload).status_code == 403
@@ -885,7 +885,7 @@ def test_rest_role_key_auth_session_and_ingest(tmp_path):
         role_keys={"secret-a": "team_a", "secret-b": "team_b"},
         operator_keys={"op-secret": "auditor"}))
     h = client.get("/health").json()
-    assert h["version"] == "2.8.1" and h["auth_required"] is True
+    assert h["version"] == "2.9.0" and h["auth_required"] is True
     assert h["role_auth"] is True
     assert h["operator_auth"] is True
     assert client.get("/auth/me", headers={"Authorization": "Bearer wrong"}).status_code == 403
@@ -1526,7 +1526,7 @@ def test_rest_audit_filters_console_details_and_privacy_status(tmp_path):
         "endpoint": "agent", "limit": 100}).json()["n_matched"] >= 1
 
     ps = client.get("/privacy/status").json()
-    assert ps["version"] == "2.8.1"
+    assert ps["version"] == "2.9.0"
     ac = ps["access_control"]
     assert ac["mode"] == "role_header"
     assert {r["role"] for r in ac["bound_roles"]} == {"team_a", "team_b"}
@@ -3142,7 +3142,7 @@ def test_patient_notes_inventory_and_request_body_limit(tmp_path):
                                     role_keys={"ka": "team_a"},
                                     max_body_bytes=800))
     lh = limited.get("/health").json()
-    assert lh["version"] == "2.8.1" and lh["limits"]["max_body_bytes"] == 800
+    assert lh["version"] == "2.9.0" and lh["limits"]["max_body_bytes"] == 800
     big = limited.post("/ask", headers=ha, json={
         "role": "team_a", "question": "x" * 1200})
     assert big.status_code == 413 and "too large" in big.json()["detail"]
@@ -3322,7 +3322,7 @@ def test_operator_only_auth_fails_closed_for_role_endpoints(tmp_path):
     ho = {"Authorization": "Bearer op"}
 
     h = client.get("/health").json()
-    assert h["version"] == "2.8.1"
+    assert h["version"] == "2.9.0"
     assert h["auth_required"] is True
     assert h["role_auth"] is False and h["operator_auth"] is True
 
@@ -3372,7 +3372,7 @@ def test_operator_only_auth_fails_closed_for_role_endpoints(tmp_path):
     ps = client.get("/privacy/status", headers=ho)
     assert ps.status_code == 200
     psj = ps.json()
-    assert psj["version"] == "2.8.1"
+    assert psj["version"] == "2.9.0"
     ac = psj["access_control"]
     assert ac["mode"] == "operator_keys" and ac["operator_keys"] == 1
     assert ac["scope"] == "operator"
@@ -3461,7 +3461,7 @@ def test_role_scoped_privacy_status_hides_cross_role_ingest_metadata(tmp_path):
     assert verify_log(str(audit_path), roles, registry)["ok"]
 
 
-# ------------------------------------------------------------- v2.8.1 tests
+# ------------------------------------------------------------- v2.9.0 tests
 
 def test_chart_and_notes_reads_are_audited_and_ledgered(tmp_path):
     pytest.importorskip("fastapi")
@@ -3684,3 +3684,251 @@ def test_local_hf_llm_serializes_concurrent_chat(monkeypatch, tmp_path):
     assert outs == ["ok", "ok"]
     assert state["loads"] == 1
     assert state["max_active"] == 1
+
+
+# ------------------------------------------------------------- v2.9.0 tests
+
+def test_consent_hold_invalidates_cached_cohort_catalog(tmp_path):
+    """A hold placed after a cohort query must invalidate cached catalogs.
+
+    Regression: the scope catalog cache was keyed by (role, index revision)
+    only. A consent hold changes the effective scope without bumping the index
+    revision, so a warmed cache could keep returning the held patient's facts
+    and facets in agent answers and Cohort Studio analytics.
+    """
+    from medvault.consent import ConsentStore
+
+    hits = [
+        Hit("doc_0001_0__0", "doc_0001_0", "p0001", CHUNK_1, dense=0.80, rrf=0.03),
+        Hit("doc_0003_0__0", "doc_0003_0", "p0003", CHUNK_3, dense=0.90, rrf=0.03),
+    ]
+    consents = ConsentStore()
+    engine = MedVaultEngine(FakeIndex(hits), FakeLLM("unused"),
+                            {"team_a": {"p0001", "p0003"}},
+                            RegistryIndex(REGISTRY_ROWS),
+                            audit_path=str(tmp_path / "audit.jsonl"))
+    engine.consent_store = consents
+    agent = MedVaultAgent(engine, use_llm_planner=False, use_llm_semantic=False)
+
+    before = agent.run("team_a", "Which patients in my scope are taking apixaban?")
+    assert not before["refused"] and "p0003" in before["answer"]
+    assert before["retrieval_info"]["catalog_cache"] == "miss"
+    studio_before = agent.cohort_search("team_a")
+    assert studio_before["catalog_cache"] == "hit"
+    assert "apixaban" in studio_before["facets"]["drug"]
+
+    consents.hold("p0003", "patient objection")
+    assert engine.index.revision == 1  # scope changed, index revision did not
+
+    after = agent.run("team_a", "Which patients in my scope are taking apixaban?")
+    assert after["retrieval_info"]["catalog_cache"] == "miss"
+    assert "p0003" not in after["answer"]
+    assert after["retrieved"] == [] and after["citations"] == []
+    studio_after = agent.cohort_search("team_a")
+    # The agent query above already rebuilt the cache for the reduced scope.
+    assert studio_after["catalog_cache"] == "hit"
+    assert studio_after["scope_size"] == 1 and studio_after["n_matched"] == 1
+    assert [r["patient_id"] for r in studio_after["rows"]] == ["p0001"]
+    assert "apixaban" not in studio_after["facets"]["drug"]
+
+    # Releasing the hold restores the full catalog on the next query.
+    consents.release("p0003", "objection resolved")
+    restored = agent.run("team_a", "Which patients in my scope are taking apixaban?")
+    assert "p0003" in restored["answer"]
+
+
+def test_consent_hold_invalidates_cached_semantic_cohort_catalog(tmp_path):
+    """Semantic query-expansion path must also re-evaluate after a hold."""
+    from medvault.consent import ConsentStore
+
+    class HeartLLM:
+        name = "heart-fake"
+
+        def chat(self, system, user, max_new_tokens=220):
+            if "translate a cohort request" in system:
+                return '{"target":"condition","terms":["atrial fibrillation"]}'
+            if "verifying whether ONE" in system:
+                return "YES" if "atrial fibrillation" in user else "NO"
+            return "{}"
+
+    hits = [
+        Hit("doc_0001_0__0", "doc_0001_0", "p0001", CHUNK_1, dense=0.80, rrf=0.03),
+        Hit("doc_0003_0__0", "doc_0003_0", "p0003", CHUNK_3, dense=0.90, rrf=0.03),
+    ]
+    consents = ConsentStore()
+    engine = MedVaultEngine(FakeIndex(hits), HeartLLM(),
+                            {"team_a": {"p0001", "p0003"}},
+                            RegistryIndex(REGISTRY_ROWS),
+                            audit_path=str(tmp_path / "audit.jsonl"))
+    engine.consent_store = consents
+    agent = MedVaultAgent(engine, use_llm_planner=False, use_llm_semantic=True)
+
+    before = agent.run("team_a", "Who in my scope has a heart rhythm issue?")
+    assert before["retrieval_info"]["semantic_path"] == "query_expansion"
+    assert "p0003" in before["answer"]
+
+    consents.hold("p0003", "patient objection")
+    after = agent.run("team_a", "Who in my scope has a heart rhythm issue?")
+    assert after["retrieval_info"]["catalog_cache"] == "miss"
+    assert after["retrieval_info"].get("llm_candidates") == 0
+    assert "p0003" not in after["answer"]
+    assert all(x["patient_id"] != "p0003" for x in after["retrieved"])
+
+
+def test_semantic_cohort_reports_truncation_instead_of_silent_eight(tmp_path,
+                                                                   monkeypatch):
+    hits, scope = [], set()
+    for i in range(35):
+        pid = f"p{i:04d}"
+        scope.add(pid)
+        hits.append(Hit(
+            f"doc_{i:04d}_0__0", f"doc_{i:04d}_0", pid,
+            f"Diagnosis: hypertension. Visit date 2026-01-01. Note {i}.",
+            dense=0.80, rrf=0.02))
+    engine = MedVaultEngine(FakeIndex(hits), FakeLLM("unused"),
+                            {"team_a": scope}, RegistryIndex(REGISTRY_ROWS),
+                            audit_path=str(tmp_path / "audit.jsonl"))
+    agent = MedVaultAgent(engine, use_llm_planner=False, use_llm_semantic=False)
+    monkeypatch.setenv("MEDVAULT_SEMANTIC_COHORT_LIMIT", "5")
+    rec = agent.run("team_a", "Who in my scope has a heart rhythm issue?")
+    info = rec["retrieval_info"]
+    assert info["mode"] == "semantic_cohort"
+    assert info["max_matches"] == 5
+    assert info["matched_patients"] == 5
+    assert info["total_matched"] == 35
+    assert info["truncated"] is True
+    assert "Showing the first 5 of 35 matching patients" in rec["answer"]
+    assert len(rec["citations"]) == 5 and len(rec["retrieved"]) == 5
+
+    # Default limit (30) still lifts the old silent hard cap of 8.
+    monkeypatch.delenv("MEDVAULT_SEMANTIC_COHORT_LIMIT", raising=False)
+    rec2 = agent.run("team_a", "Who in my scope has a heart rhythm issue?")
+    assert rec2["retrieval_info"]["matched_patients"] == 30
+    assert rec2["retrieval_info"]["total_matched"] == 35
+    assert rec2["retrieval_info"]["truncated"] is True
+
+
+def test_semantic_cohort_query_expansion_caps_llm_verification_and_reports(
+        tmp_path, monkeypatch):
+    class ParkLLM:
+        name = "park-fake"
+
+        def __init__(self):
+            self.verify_calls = []
+
+        def chat(self, system, user, max_new_tokens=220):
+            if "translate a cohort request" in system:
+                return '{"target":"condition","terms":["parkinson disease"]}'
+            if "verifying whether ONE" in system:
+                self.verify_calls.append(user)
+                return "YES"
+            return "{}"
+
+    hits, scope = [], set()
+    for i in range(35):
+        pid = f"p{i:04d}"
+        scope.add(pid)
+        hits.append(Hit(
+            f"doc_{i:04d}_0__0", f"doc_{i:04d}_0", pid,
+            "Diagnosis: parkinson disease. Visit date 2026-01-01.",
+            dense=0.50, rrf=0.02))
+    llm = ParkLLM()
+    engine = MedVaultEngine(FakeIndex(hits), llm, {"team_a": scope},
+                            RegistryIndex(REGISTRY_ROWS),
+                            audit_path=str(tmp_path / "audit.jsonl"))
+    agent = MedVaultAgent(engine, use_llm_planner=False, use_llm_semantic=True)
+    monkeypatch.setenv("MEDVAULT_SEMANTIC_COHORT_LIMIT", "5")
+    rec = agent.run("team_a", "Which patients have a neurodegenerative condition?")
+    info = rec["retrieval_info"]
+    assert info["semantic_path"] == "query_expansion"
+    assert info["llm_candidates"] == 35
+    assert info["verification_capped"] is True
+    assert info["verified_candidates"] == 5
+    assert info["total_matched"] == 35
+    assert info["matched_patients"] == 5 and info["truncated"] is True
+    assert len(llm.verify_calls) == 5
+    assert "top 5 of 35 term-matched candidate patients" in rec["answer"]
+
+
+def test_openai_compat_llm_retries_transient_errors_and_times_out(monkeypatch):
+    import urllib.error
+    from medvault import llm as llm_mod
+
+    class Resp:
+        def __init__(self, payload):
+            self.payload = json.dumps(payload).encode("utf-8")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return self.payload
+
+    calls = []
+
+    def flaky(req, timeout=None):
+        calls.append({"timeout": timeout, "url": req.full_url, "body": req.data})
+        if len(calls) == 1:
+            raise urllib.error.HTTPError(req.full_url, 503, "busy", {}, None)
+        if len(calls) == 2:
+            raise urllib.error.URLError("temporary reset")
+        return Resp({"choices": [{"message": {"content": "recovered"}}]})
+
+    monkeypatch.setattr(llm_mod.urllib.request, "urlopen", flaky)
+    llm = llm_mod.OpenAICompatLLM("http://llm.local/v1", "model-x", timeout=2.5,
+                                  retries=2, backoff_s=0)
+    assert llm.chat("system", "user", max_new_tokens=16) == "recovered"
+    assert len(calls) == 3
+    assert all(c["timeout"] == 2.5 for c in calls)
+    assert calls[0]["url"] == "http://llm.local/v1/chat/completions"
+
+    # Non-retryable HTTP error fails immediately with one attempt.
+    calls.clear()
+
+    def bad_request(req, timeout=None):
+        calls.append(1)
+        raise urllib.error.HTTPError(req.full_url, 400, "bad", {}, None)
+
+    monkeypatch.setattr(llm_mod.urllib.request, "urlopen", bad_request)
+    with pytest.raises(RuntimeError, match="HTTP 400"):
+        llm.chat("system", "user")
+    assert len(calls) == 1
+
+    # Malformed response shape raises a clear error rather than KeyError.
+    monkeypatch.setattr(llm_mod.urllib.request, "urlopen",
+                        lambda req, timeout=None: Resp({"choices": []}))
+    with pytest.raises(RuntimeError, match="missing choices"):
+        llm_mod.OpenAICompatLLM("http://x/v1", "m", retries=0).chat("s", "u")
+
+
+def test_local_hf_snapshot_selection_is_deterministic(tmp_path):
+    import os
+    from medvault import llm as llm_mod
+
+    hub = tmp_path / "hub"
+    snaps = hub / "models--fake--llama" / "snapshots"
+    for name, has_config, mtime in (
+            ("rev_old", True, 1000),
+            ("rev_new", True, 2000),
+            ("rev_incomplete_newest", False, 3000)):
+        d = snaps / name
+        d.mkdir(parents=True)
+        if has_config:
+            (d / "config.json").write_text("{}", encoding="utf-8")
+        os.utime(d, (mtime, mtime))
+    chosen = llm_mod._resolve_hf_snapshot(str(hub), "models--fake--llama")
+    assert chosen == str(snaps / "rev_new")  # config-bearing newest wins over incomplete newest
+
+    # Without any config.json, newest snapshot by mtime is still deterministic.
+    only_partial = tmp_path / "hub2" / "models--fake--llama" / "snapshots"
+    for name, mtime in (("a", 100), ("b", 200), ("c", 100)):
+        d = only_partial / name
+        d.mkdir(parents=True)
+        os.utime(d, (mtime, mtime))
+    assert llm_mod._resolve_hf_snapshot(str(tmp_path / "hub2"), "models--fake--llama") == str(only_partial / "b")
+
+    with pytest.raises(FileNotFoundError):
+        llm_mod._resolve_hf_snapshot(str(tmp_path / "missing"), "models--fake--llama")

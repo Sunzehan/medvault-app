@@ -24,7 +24,7 @@ from medvault.roles import load_roles
 from medvault.server import create_app
 
 WORK = Path(os.environ.get("MEDVAULT_SMOKE_WORK")
-            or tempfile.mkdtemp(prefix="medvault_smoke_v281_"))
+            or tempfile.mkdtemp(prefix="medvault_smoke_v290_"))
 WORK.mkdir(parents=True, exist_ok=True)
 INDEX = WORK / "index"
 if INDEX.exists():
@@ -37,7 +37,7 @@ CONSENTS = WORK / "consents.json"
 
 
 class DummyLLM:
-    name = "dummy-v281"
+    name = "dummy-v290"
 
     def chat(self, system, user, max_new_tokens=220):
         return "The patient has stage II breast carcinoma. [doc_0022_0__0]"
@@ -73,7 +73,7 @@ def check(name, cond, detail=""):
 
 
 h = c.get("/health").json()
-check("health v2.8.1", h.get("version") == "2.8.1", str(h.get("version")))
+check("health v2.9.0", h.get("version") == "2.9.0", str(h.get("version")))
 check("health secure defaults", h.get("auth_required") is True and h.get("role_auth") is True
       and h.get("operator_auth") is True
       and h.get("session_persistence") is True
@@ -380,7 +380,7 @@ check("audit anchor match", av2.get("ok") is True)
 av3 = c.get("/audit/verify", params={"expected_head": "0" * 64}, headers=ho).json()
 check("audit anchor mismatch detected", av3.get("ok") is False and any(x.get("kind") == "audit_head_mismatch" for x in av3.get("violations", [])))
 ps = c.get("/privacy/status", headers=ha).json()
-check("privacy/status role-scoped", ps.get("version") == "2.8.1"
+check("privacy/status role-scoped", ps.get("version") == "2.9.0"
       and ps.get("index_stats_scope") == "role"
       and ps.get("access_control", {}).get("mode") == "role_keys"
       and ps.get("access_control", {}).get("operator_keys") == 1
@@ -393,7 +393,7 @@ check("privacy/status role-scoped", ps.get("version") == "2.8.1"
       and ps.get("consults", {}).get("persistent") is True,
       json.dumps({"ops": ps.get("operations"), "consults": ps.get("consults")}))
 psop = c.get("/privacy/status", headers=ho).json()
-check("privacy/status operator operations", psop.get("version") == "2.8.1"
+check("privacy/status operator operations", psop.get("version") == "2.9.0"
       and psop.get("index_stats_scope") == "global"
       and psop.get("viewer", {}).get("mode") == "operator"
       and "operations" in psop
@@ -796,7 +796,7 @@ check("index_meta persists live doc high-water",
 # operator keys still unlock audit/privacy views and UI login coherence.
 op_only = TestClient(create_app(engine, agent, operator_keys={"op-only": "auditor"}))
 h_oo = op_only.get("/health").json()
-check("v2.8 operator-only health flags", h_oo.get("version") == "2.8.1"
+check("v2.8 operator-only health flags", h_oo.get("version") == "2.9.0"
       and h_oo.get("auth_required") is True and h_oo.get("role_auth") is False
       and h_oo.get("operator_auth") is True,
       json.dumps({"auth_required": h_oo.get("auth_required"),
@@ -850,32 +850,32 @@ check("v2.8 operator-only audit/metrics/consents",
       and op_only.get("/metrics", headers=hoo).status_code == 200
       and op_only.get("/consents", headers=hoo).status_code == 200)
 
-# v2.8.1: chart/notes reads are audited, access ledger sees them, and CSP is set.
+# v2.9.0: chart/notes reads are audited, access ledger sees them, and CSP is set.
 _chart_281 = c.get("/patients/p0050/chart", params={"role": "team_b"}, headers=hb)
-check("v2.8.1 chart read audit_id",
+check("v2.9.0 chart read audit_id",
       _chart_281.status_code == 200 and bool(_chart_281.json().get("audit_id")),
       str(_chart_281.status_code))
 _notes_281 = c.get("/patients/p0050/notes", params={"role": "team_b"}, headers=hb)
-check("v2.8.1 notes read audit_id",
+check("v2.9.0 notes read audit_id",
       _notes_281.status_code == 200 and bool(_notes_281.json().get("audit_id")),
       str(_notes_281.status_code))
 _ledger_281 = c.get("/patients/p0050/access-ledger", headers=ho).json()
 _acts_281 = {r.get("action") for r in _ledger_281.get("records", [])}
-check("v2.8.1 chart/notes reads visible in access ledger",
+check("v2.9.0 chart/notes reads visible in access ledger",
       {"chart_view", "notes_view"} <= _acts_281,
       ",".join(sorted(str(a) for a in _acts_281 if a in ("chart_view", "notes_view"))))
 _csp_281 = c.get("/health").headers.get("content-security-policy", "")
-check("v2.8.1 CSP + permissions headers",
+check("v2.9.0 CSP + permissions headers",
       "default-src 'self'" in _csp_281 and "connect-src 'self'" in _csp_281
       and "camera=()" in c.get("/health").headers.get("permissions-policy", ""),
       _csp_281[:60])
 
 av_final = c.get("/audit/verify", headers=ho).json()
-check("v2.8.1 audit chain valid", av_final.get("ok") is True and av_final.get("violations") == [],
+check("v2.9.0 audit chain valid", av_final.get("ok") is True and av_final.get("violations") == [],
       f"n={av_final.get('n')} violations={av_final.get('violations')}")
 
 print("SUMMARY", sum(1 for _, ok, _ in checks if ok), "/", len(checks))
 if not all(ok for _, ok, _ in checks):
     raise SystemExit(1)
-print("SMOKE_V281_PASS")
+print("SMOKE_V290_PASS")
 print("WORK", WORK)

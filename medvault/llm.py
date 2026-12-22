@@ -13,6 +13,8 @@ import json
 import os
 import subprocess
 import threading
+import time
+import urllib.error
 import urllib.request
 
 
@@ -40,15 +42,26 @@ class BaseLLM:
         raise NotImplementedError
 
 
+_RETRYABLE_HTTP = {408, 429, 500, 502, 503, 504}
+
+
 class OpenAICompatLLM(BaseLLM):
-    """Client for an OpenAI-compatible /v1/chat/completions endpoint."""
+    """Client for an OpenAI-compatible /v1/chat/completions endpoint.
+
+    Transient transport failures (timeouts, connection errors, HTTP 408/429/5xx)
+    are retried with bounded exponential backoff; permanent failures and
+    malformed responses raise ``RuntimeError`` instead of leaking raw urllib
+    errors or hanging indefinitely (every request carries a socket timeout).
+    """
 
     def __init__(self, base_url="http://127.0.0.1:8899/v1", model="medvault-llama3-8b",
-                 api_key="medvault-local", timeout=300):
+                 api_key="medvault-local", timeout=300, retries=2, backoff_s=0.5):
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.api_key = api_key
         self.timeout = timeout
+        self.retries = max(0, int(retries))
+        self.backoff_s = max(0.0, float(backoff_s))
         self.name = f"openai-compat:{model}@{self.base_url}"
 
     def chat(self, system, user, max_new_tokens=220):
@@ -60,15 +73,46 @@ class OpenAICompatLLM(BaseLLM):
             "max_tokens": max_new_tokens,
             "stream": False,
         }
-        req = urllib.request.Request(
-            self.base_url + "/chat/completions",
-            data=json.dumps(payload).encode("utf-8"),
-            headers={"Content-Type": "application/json",
-                     "Authorization": f"Bearer {self.api_key}"},
-            method="POST")
-        with urllib.request.urlopen(req, timeout=self.timeout) as r:
-            data = json.loads(r.read().decode("utf-8"))
-        return data["choices"][0]["message"]["content"]
+        body = json.dumps(payload).encode("utf-8")
+        attempts = self.retries + 1
+        last_error = None
+        for attempt in range(attempts):
+            req = urllib.request.Request(
+                self.base_url + "/chat/completions",
+                data=body,
+                headers={"Content-Type": "application/json",
+                         "Authorization": f"Bearer {self.api_key}"},
+                method="POST")
+            try:
+                with urllib.request.urlopen(req, timeout=self.timeout) as r:
+                    raw = r.read().decode("utf-8")
+                data = json.loads(raw)
+                choices = data.get("choices") if isinstance(data, dict) else None
+                if not isinstance(choices, list) or not choices:
+                    raise RuntimeError("LLM response is missing choices")
+                message = choices[0].get("message") if isinstance(choices[0], dict) else None
+                content = message.get("content") if isinstance(message, dict) else None
+                if content is None:
+                    raise RuntimeError("LLM response is missing message.content")
+                return str(content)
+            except urllib.error.HTTPError as exc:
+                last_error = exc
+                if exc.code not in _RETRYABLE_HTTP or attempt + 1 >= attempts:
+                    raise RuntimeError(
+                        f"LLM request failed: HTTP {exc.code}") from exc
+            except RuntimeError:
+                raise
+            except (urllib.error.URLError, OSError, ValueError) as exc:
+                # URLError covers connection refused/reset/DNS; TimeoutError and
+                # socket timeouts are OSError subclasses; ValueError covers
+                # malformed JSON or undecodable bytes.
+                last_error = exc
+                if attempt + 1 >= attempts:
+                    raise RuntimeError(
+                        f"LLM request failed: {type(exc).__name__}: {exc}") from exc
+            if attempt + 1 < attempts and self.backoff_s:
+                time.sleep(min(5.0, self.backoff_s * (2 ** attempt)))
+        raise RuntimeError(f"LLM request failed: {last_error}")
 
 
 _HF_FOLDERS = {
@@ -77,6 +121,33 @@ _HF_FOLDERS = {
     "qwen3": "models--Qwen--Qwen3-8B",
     "qwen32": "models--Qwen--Qwen3-32B",
 }
+
+
+def _resolve_hf_snapshot(hub, folder):
+    """Pick one cached HuggingFace snapshot deterministically.
+
+    Prefers snapshots that contain ``config.json`` and, among them, the most
+    recently modified one (ties broken by directory name) instead of reading
+    ``os.listdir(...)[0]``, whose order is arbitrary and can pick an incomplete
+    or stale revision when several are cached.
+    """
+    snapdir = os.path.join(hub, folder, "snapshots")
+    if not os.path.isdir(snapdir):
+        raise FileNotFoundError(
+            f"no HuggingFace snapshot cache found for {folder}: {snapdir}")
+    entries = [name for name in os.listdir(snapdir)
+               if os.path.isdir(os.path.join(snapdir, name))]
+    if not entries:
+        raise FileNotFoundError(f"empty HuggingFace snapshot cache: {snapdir}")
+    with_config = [
+        name for name in entries
+        if os.path.isfile(os.path.join(snapdir, name, "config.json"))
+    ]
+    candidates = with_config or entries
+    chosen = max(
+        candidates,
+        key=lambda name: (os.path.getmtime(os.path.join(snapdir, name)), name))
+    return os.path.join(snapdir, chosen)
 
 
 class LocalHFLLM(BaseLLM):
@@ -107,8 +178,7 @@ class LocalHFLLM(BaseLLM):
 
             folder = _HF_FOLDERS[self.model_key]
             hub = os.path.expanduser("~/.cache/huggingface/hub")
-            snapdir = os.path.join(hub, folder, "snapshots")
-            mp = os.path.join(snapdir, os.listdir(snapdir)[0])
+            mp = _resolve_hf_snapshot(hub, folder)
             self.tok = AutoTokenizer.from_pretrained(mp)
             if torch.cuda.is_available():
                 dev = os.environ.get("MEDVAULT_GPU") or str(_pick_free_gpu())

@@ -12,6 +12,7 @@ with an optional cross-encoder reranker.
 import json
 import os
 import re
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -248,6 +249,10 @@ class MedVaultIndex:
         # Bumped by add_note/retract_note so derived caches (cohort catalog,
         # agent-facing read models) invalidate without cross-role sharing.
         self.revision = 1
+        # FastAPI runs sync routes in a threadpool; live ingest/retract mutate
+        # the in-memory arrays and BM25 statistics that search/scope_chunks
+        # read, so all index reads and mutations share one re-entrant lock.
+        self._lock = threading.RLock()
 
         # BM25 statistics over the corpus (language statistics only, no scope data).
         tokens = [_norm(t).split() for t in self.texts]
@@ -283,59 +288,68 @@ class MedVaultIndex:
         Returns (hits, info) where info holds timing/debug fields.
         """
         t0 = time.time()
-        pool, allowed = self._pool(scope, restrict_patients)
+        with self._lock:
+            pool, allowed = self._pool(scope, restrict_patients)
         if not pool or not allowed:
             return [], {"allowed_patients": len(allowed), "pool_chunks": 0, "mode": mode}
 
-        # --- dense: authorization pushed into the vector query (Chroma `where`) ---
+        # Embedding can be slow; compute it outside the index lock, then
+        # re-read the pool under the lock because a live ingest/retract may
+        # have changed the in-memory arrays in the meantime.
         qe = self.embedder.encode([self.query_prefix + question],
                                   normalize_embeddings=True)[0].astype(np.float32)
-        nres = min(candidate_k, len(pool))
-        if len(allowed) == 1:
-            where = {"patient_id": next(iter(allowed))}
-        else:
-            where = {"patient_id": {"$in": sorted(allowed)}}
-        qr = self.collection.query(
-            query_embeddings=[qe.tolist()], n_results=nres, where=where,
-            include=["metadatas", "documents", "distances"])
-        dense_ids = qr["ids"][0]
-        dense_sim = {cid: 1.0 - float(dist) for cid, dist in zip(dense_ids, qr["distances"][0])}
+        with self._lock:
+            pool, allowed = self._pool(scope, restrict_patients)
+            if not pool or not allowed:
+                return [], {"allowed_patients": len(allowed), "pool_chunks": 0, "mode": mode}
+            nres = min(candidate_k, len(pool))
+            if len(allowed) == 1:
+                where = {"patient_id": next(iter(allowed))}
+            else:
+                where = {"patient_id": {"$in": sorted(allowed)}}
+            qr = self.collection.query(
+                query_embeddings=[qe.tolist()], n_results=nres, where=where,
+                include=["metadatas", "documents", "distances"])
+            dense_ids = qr["ids"][0]
+            dense_sim = {cid: 1.0 - float(dist) for cid, dist in zip(dense_ids, qr["distances"][0])}
 
-        # --- BM25 over the same authorized pool ---
-        b_scores = self.bm25.get_scores(_norm(question).split())
-        b_rank = sorted(pool, key=lambda i: -b_scores[i])[:nres]
-        bm25_ids = [self.ids[i] for i in b_rank if b_scores[i] > 0]
-        bm25_val = {self.ids[i]: float(b_scores[i]) for i in b_rank}
+            # --- BM25 over the same authorized pool ---
+            b_scores = self.bm25.get_scores(_norm(question).split())
+            b_rank = sorted(pool, key=lambda i: -b_scores[i])[:nres]
+            bm25_ids = [self.ids[i] for i in b_rank if b_scores[i] > 0]
+            bm25_val = {self.ids[i]: float(b_scores[i]) for i in b_rank}
 
-        # --- rank fusion (or single-signal ranking for the benchmark modes) ---
-        bw = self.bm25_weight if bm25_weight is None else float(bm25_weight)
-        rrf = {}
-        if mode in ("hybrid", "dense"):
-            for r, cid in enumerate(dense_ids):
-                rrf[cid] = rrf.get(cid, 0.0) + 1.0 / (RRF_K + r)
-        if mode in ("hybrid", "bm25"):
-            for r, cid in enumerate(bm25_ids):
-                rrf[cid] = rrf.get(cid, 0.0) + bw / (RRF_K + r)
-        # Every returned hit needs a dense score (used by the relevance gate); chunks
-        # found by BM25 alone fall back to a full-pool dense lookup below if needed.
-        missing = [cid for cid in rrf if cid not in dense_sim]
-        if missing:
-            # small: only happens in bm25 mode or when BM25 surfaces chunks outside dense top-k
-            gp = self.collection.get(ids=missing, include=["embeddings"])
-            if gp.get("embeddings") is not None and len(gp["embeddings"]):
-                import numpy as _np
-                vecs = _np.asarray(gp["embeddings"], dtype=_np.float32)
-                dense_sim.update({cid: float(_np.dot(vecs[i], qe))
-                                  for i, cid in enumerate(gp["ids"])})
-        fused = sorted(rrf.items(), key=lambda kv: (-kv[1], -dense_sim.get(kv[0], 0.0)))
+            # --- rank fusion (or single-signal ranking for the benchmark modes) ---
+            bw = self.bm25_weight if bm25_weight is None else float(bm25_weight)
+            rrf = {}
+            if mode in ("hybrid", "dense"):
+                for r, cid in enumerate(dense_ids):
+                    rrf[cid] = rrf.get(cid, 0.0) + 1.0 / (RRF_K + r)
+            if mode in ("hybrid", "bm25"):
+                for r, cid in enumerate(bm25_ids):
+                    rrf[cid] = rrf.get(cid, 0.0) + bw / (RRF_K + r)
+            # Every returned hit needs a dense score (used by the relevance gate); chunks
+            # found by BM25 alone fall back to a full-pool dense lookup below if needed.
+            missing = [cid for cid in rrf if cid not in dense_sim]
+            if missing:
+                # small: only happens in bm25 mode or when BM25 surfaces chunks outside dense top-k
+                gp = self.collection.get(ids=missing, include=["embeddings"])
+                if gp.get("embeddings") is not None and len(gp["embeddings"]):
+                    import numpy as _np
+                    vecs = _np.asarray(gp["embeddings"], dtype=_np.float32)
+                    dense_sim.update({cid: float(_np.dot(vecs[i], qe))
+                                      for i, cid in enumerate(gp["ids"])})
+            fused = sorted(rrf.items(), key=lambda kv: (-kv[1], -dense_sim.get(kv[0], 0.0)))
 
-        hits = []
-        for cid, score in fused[: max(k * 4 if rerank else k, k)]:
-            i = self.pos[cid]
-            hits.append(Hit(chunk_id=cid, doc_id=self.doc_of[i], patient_id=self.patient_of[i],
-                            text=self.texts[i], dense=dense_sim.get(cid, 0.0),
-                            bm25=bm25_val.get(cid, 0.0), rrf=score,
-                            kind=str(self.metas[i].get("kind", "") or "")))
+            hits = []
+            for cid, score in fused[: max(k * 4 if rerank else k, k)]:
+                i = self.pos[cid]
+                hits.append(Hit(chunk_id=cid, doc_id=self.doc_of[i], patient_id=self.patient_of[i],
+                                text=self.texts[i], dense=dense_sim.get(cid, 0.0),
+                                bm25=bm25_val.get(cid, 0.0), rrf=score,
+                                kind=str(self.metas[i].get("kind", "") or "")))
+            allowed_n = len(allowed)
+            pool_n = len(pool)
 
         if rerank and len(hits) > 1:
             if self.reranker is None:
@@ -346,7 +360,7 @@ class MedVaultIndex:
                 h.rerank = float(s)
             hits.sort(key=lambda h: -h.rerank)
         hits = hits[:k]
-        info = {"allowed_patients": len(allowed), "pool_chunks": len(pool),
+        info = {"allowed_patients": allowed_n, "pool_chunks": pool_n,
                 "top_dense": max((h.dense for h in hits), default=0.0),
                 "mode": mode, "ms": round((time.time() - t0) * 1000, 1)}
         return hits, info
@@ -355,11 +369,12 @@ class MedVaultIndex:
         """Return every chunk in the caller's authorized scope (no ranking)."""
         allowed = set(scope)
         hits = []
-        for i, pid in enumerate(self.patient_of):
-            if pid in allowed:
-                hits.append(Hit(chunk_id=self.ids[i], doc_id=self.doc_of[i],
-                                patient_id=pid, text=self.texts[i],
-                                kind=str(self.metas[i].get("kind", "") or "")))
+        with self._lock:
+            for i, pid in enumerate(self.patient_of):
+                if pid in allowed:
+                    hits.append(Hit(chunk_id=self.ids[i], doc_id=self.doc_of[i],
+                                    patient_id=pid, text=self.texts[i],
+                                    kind=str(self.metas[i].get("kind", "") or "")))
         return hits
 
     def add_note(self, patient_id, chunks, doc_id, extra_meta=None, scan_summary=None):
@@ -368,7 +383,15 @@ class MedVaultIndex:
         The in-memory read index is updated in place (ids, texts, patient map,
         BM25 statistics) so the new record is immediately retrievable, and
         ``index_meta.json`` is refreshed with the new counts and scan summary.
+        Serialized with concurrent searches and retractions by ``self._lock``.
         """
+        with self._lock:
+            return self._add_note_locked(patient_id, chunks, doc_id,
+                                         extra_meta=extra_meta,
+                                         scan_summary=scan_summary)
+
+    def _add_note_locked(self, patient_id, chunks, doc_id, extra_meta=None,
+                         scan_summary=None):
         from datetime import datetime, timezone
         from rank_bm25 import BM25Okapi
 
@@ -427,6 +450,14 @@ class MedVaultIndex:
 
     def retract_note(self, doc_id, patient_id=None):
         """Delete all chunks of one ingested note from Chroma and memory.
+
+        Serialized with concurrent searches and live ingests by ``self._lock``.
+        """
+        with self._lock:
+            return self._retract_note_locked(doc_id, patient_id=patient_id)
+
+    def _retract_note_locked(self, doc_id, patient_id=None):
+        """Delete chunks of one live note; caller must hold ``self._lock``.
 
         Only docs whose ids start with ``doc_ing_`` may be retracted here so
         the shipped synthetic corpus remains immutable.  The collection delete

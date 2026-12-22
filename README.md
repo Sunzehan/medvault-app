@@ -2,7 +2,7 @@
 
 **Team:** Light of sun · **Track:** Healthcare & Life Sciences  
 **Competition:** Privacy-First Agentic AI — ISODS World Championship 2026  
-**Release:** v2.8.1 · **Public repository:** https://github.com/Sunzehan/medvault-app  
+**Release:** v2.9.0 · **Public repository:** https://github.com/Sunzehan/medvault-app  
 **Canonical source:** this `submission/` directory
 
 MedVault lets a care team ask questions over clinical notes and inspect the evidence, while the notes and the model stay inside the institution. Every query is scoped to the caller's patients inside the vector-store query itself, identifiers are removed before indexing, chart reads and exports leave an auditable trail, and a hash-chained audit log can be verified offline.
@@ -16,7 +16,7 @@ It is a working local product, not a slide deck: a FastAPI service, a self-conta
 ```bash
 python3 -m venv .venv && . .venv/bin/activate  # Windows: py -3 -m venv .venv; .venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip && python -m pip install -r requirements.txt
-python -m pytest tests -q                        # 114 passed, no GPU or model needed
+python -m pytest tests -q                        # 120 passed, no GPU or model needed
 ```
 
 Verified with Python 3.13.15 on Linux (A100). The shell wrappers in `scripts/` are bash; on Windows run them from Git Bash or WSL, or use the direct `python -m ...` commands. For an isolated install, `scripts/setup.sh` creates `.venv` and installs `requirements.txt`.
@@ -34,13 +34,13 @@ Verified with Python 3.13.15 on Linux (A100). The shell wrappers in `scripts/` a
 
 ```bash
 # 1) deterministic tests — no GPU, no model download (≈5 s)
-python -m pytest tests -q                         # 114 passed
+python -m pytest tests -q                         # 120 passed
 
 # 2) prove the shipped index has no residual synthetic identifiers
 python -m medvault verify-index --data data_v2 --index index
 
 # 3) real-index endpoint smoke (169 checks; uses a scratch copy of index/)
-PYTHONPATH=. python scripts/smoke_v281.py         # SMOKE_V281_PASS
+PYTHONPATH=. python scripts/smoke_v290.py         # SMOKE_V290_PASS
 
 # 4) start the API + six-workspace UI with role and operator auth enabled
 MEDVAULT_ROLE_KEYS='{"demo-a":"team_a","demo-b":"team_b"}' \
@@ -60,25 +60,32 @@ Suggested live sequence for a reviewer:
 
 The local UI defaults to a key-less demo mode **only when no key maps are configured** and binds to `127.0.0.1`. Once either `MEDVAULT_ROLE_KEYS` or `MEDVAULT_OPERATOR_KEYS` is set, role endpoints fail closed without a valid role key; operator keys unlock audit/privacy views but never clinical endpoints.
 
+## v2.9.0 changes
+
+- **Consent holds now invalidate the cohort catalog cache immediately.** The cached scope catalog was keyed only by role and index revision; a hold changes the effective scope without changing the index, so a warmed cache could still expose the held patient's facts in agent cohort answers and Cohort Studio facets. The cache key now includes a fingerprint of the effective scope, and cohort matching/facets filter against the current scope defensively.
+- **Semantic cohort limits are explicit instead of a silent 8-patient cut.** Semantic cohort answers now default to up to 30 matches (override with `MEDVAULT_SEMANTIC_COHORT_LIMIT`), report `total_matched` and `truncated`, and say when results are capped; query-expansion LLM verification is bounded too, with `verification_capped` / `verified_candidates` metadata.
+- **Hardened LLM backends.** `OpenAICompatLLM` retries transient timeouts/connection errors and HTTP 408/429/5xx with bounded backoff, always sends a socket timeout, and raises clear `RuntimeError`s for malformed responses; `LocalHFLLM` picks a cached snapshot deterministically (config-bearing, newest) instead of `os.listdir(...)[0]`.
+- **Thread-safe live index updates.** Live note ingestion and retraction now share an index lock with search and scope reads, so a concurrent ingest cannot rebuild BM25/arrays underneath an in-flight query.
+
 ## v2.8.1 changes
 
 - **Audited chart and inventory reads.** `GET /patients/{id}/chart` and `GET /patients/{id}/notes` now write metadata-only audit records (`chart_view`, `notes_view`) with the patient id, returned chunk references, guard counts and latency; responses include `audit_id`, and the operator patient access ledger now includes these reads.
 - **Thread-safe local generation.** `LocalHFLLM` lazy loading and generation are serialized with an inference lock, so concurrent API calls cannot double-load the model or call the same HF model concurrently.
 - **Crash-tolerant audit reading, fail-closed appends.** A truncated/malformed audit line is reported as an `audit_line_malformed` violation instead of crashing status/audit endpoints; appending to a corrupt tail raises `AuditLogError` instead of silently restarting the chain from genesis. A valid record lacking a trailing newline is safely separated before the next append.
 - **CSP and browser hardening headers.** Responses now include a Content-Security-Policy (self-only script/style/connections, offline-safe), `Cross-Origin-Resource-Policy` and a `Permissions-Policy`.
-- **Reproducible smoke in the bundle.** `scripts/smoke_v281.py` ships with the submission and derives its base path from the repository root.
+- **Reproducible smoke in the bundle.** `scripts/smoke_v290.py` ships with the submission and derives its base path from the repository root.
 
 ## Verification snapshot
 
 | Check | Result |
 |---|---|
-| `pytest tests -q` (A100, v2.8.1) | **114 passed** (no GPU or model; adds UI escaping regression checks) |
-| Real-index smoke `scripts/smoke_v281.py` | **169 / 169**, `SMOKE_V281_PASS` |
+| `pytest tests -q` (A100, v2.9.0) | **120 passed** (no GPU or model; adds consent-cache isolation, semantic truncation, LLM retry/snapshot and v2.8.1 UI escaping regressions) |
+| Real-index smoke `scripts/smoke_v290.py` | **169 / 169**, `SMOKE_V290_PASS` |
 | Index privacy scan | 1,800 chunks, **0 hits**, `ok=true` |
-| Audit chain (v2.8.1 live smoke) | 41 records, hash chain valid, **0 violations** |
+| Audit chain (v2.9.0 live smoke) | 41 records, hash chain valid, **0 violations** |
 | Role/operator auth | Operator-only deployment returns 403 for role endpoints; role keys are isolated to own scope |
-| Clean-copy verification (fresh unzip of `MedVault_submission_v2.8.1.zip`, A100) | **80 files**; `run_tests.sh` → **114 passed**; `verify-index` → `ok=true, total_hits=0`; shipped audit log → `n=8, 0 violations`; `run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` → `LIVE_SMOKE_PASS`; real-index smoke → **169/169**, `SMOKE_V281_PASS` |
-| v2.8.1 additions | Chart/notes read audit + access-ledger visibility; CSP headers; malformed audit line handling; LLM lock unit test |
+| Clean-copy verification (fresh unzip of `MedVault_submission_v2.9.0.zip`, A100) | **80 files**; `run_tests.sh` → **120 passed**; `verify-index` → `ok=true, total_hits=0`; shipped audit log → `n=8, 0 violations`; `run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` → `LIVE_SMOKE_PASS`; real-index smoke → **169/169**, `SMOKE_V290_PASS` |
+| v2.9.0 additions | Scope-aware cohort catalog cache; explicit semantic-cohort truncation; LLM timeout/retry/snapshot robustness; live-index lock |
 
 Saved evidence and older release verification history remain in `experiments/`, [docs/security-evaluation.md](docs/security-evaluation.md) and [CHANGELOG.md](CHANGELOG.md).
 
@@ -88,7 +95,7 @@ Saved evidence and older release verification history remain in `experiments/`, 
 |---|---|
 | `medvault/` | Application package: scoped ChromaDB index, de-identification, runtime extraction, guards, RAG/agent pipeline, consults, consent holds, FHIR mapping, audit, FastAPI server and single-file UI |
 | `tests/` | Deterministic unit and API tests |
-| `scripts/` | Setup, index build, test/smoke/demo/benchmark wrappers, `smoke_v281.py`, Yankee Knowledge Library smoke |
+| `scripts/` | Setup, index build, test/smoke/demo/benchmark wrappers, `smoke_v290.py`, Yankee Knowledge Library smoke |
 | `data_v2/` | Synthetic corpus: 300 patients, 1,500 notes (1,800 chunks), registry and QA ground truth |
 | `index/` | Pre-built, de-identified ChromaDB collection `medvault_v2` |
 | `roles.json` | Six care teams × 50 patients |
@@ -96,7 +103,7 @@ Saved evidence and older release verification history remain in `experiments/`, 
 | `docs/` | Architecture, security evaluation, vector-DB study, Yankee integration notes, video script |
 | `writeup/` | Competition writeup (`kaggle-writeup.md`) |
 | `CHANGELOG.md` | Historical release notes and detailed verification log |
-| `MedVault_Demo.mp4` | **Legacy v1.7 recording**; still present in the submission archive/zip until the final v2.8.1 walkthrough replaces it; excluded from the clean public repository |
+| `MedVault_Demo.mp4` | **Legacy v1.7 recording**; still present in the submission archive/zip until the final v2.9.0 walkthrough replaces it; excluded from the clean public repository |
 
 ## Run and test
 
@@ -109,7 +116,7 @@ python -m medvault verify-audit --log logs/yankee_demo_audit.jsonl
 PYTHON=/path/to/venv/bin/python scripts/run_tests.sh --live    # optional live HTTP smoke
 ```
 
-Key environment variables: `MEDVAULT_ROLE_KEYS`, `MEDVAULT_OPERATOR_KEYS`, `MEDVAULT_KNOWLEDGE_KEYS`, `MEDVAULT_CONSENT_FILE`, `MEDVAULT_CONSULT_FILE`, `MEDVAULT_CORS_ORIGINS`, `MEDVAULT_MAX_BODY_BYTES`, `MEDVAULT_AUDIT_REDACT_TEXT=1`.
+Key environment variables: `MEDVAULT_ROLE_KEYS`, `MEDVAULT_OPERATOR_KEYS`, `MEDVAULT_KNOWLEDGE_KEYS`, `MEDVAULT_CONSENT_FILE`, `MEDVAULT_CONSULT_FILE`, `MEDVAULT_CORS_ORIGINS`, `MEDVAULT_MAX_BODY_BYTES`, `MEDVAULT_AUDIT_REDACT_TEXT=1`, `MEDVAULT_SEMANTIC_COHORT_LIMIT` (default 30).
 
 ## Boundaries and honest claims
 

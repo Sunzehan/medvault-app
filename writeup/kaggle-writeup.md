@@ -2,7 +2,7 @@
 
 **Team:** Light of sun · **Track:** Healthcare & Life Sciences  
 **Competition:** Privacy-First Agentic AI — ISODS World Championship 2026  
-**Release:** v2.8.1
+**Release:** v2.9.0
 
 ---
 
@@ -24,9 +24,13 @@ MedVault is a working local system built around that boundary. A care team asks 
 - **Hash-chained audit with an offline verifier.** Questions, agent runs, ingests, retractions, exports, consult access and chart/inventory reads append records with `prev_hash` / `record_hash`. The verifier checks chain integrity, out-of-scope retrieved references, citation provenance and leaked identifiers. Corrupt lines are reported instead of crashing status views, and appending to a corrupt tail fails closed rather than restarting the chain.
 - **Built for Yankee AI.** The bundle ships a self-contained ChromaDB archive, a 300-row golden set and a `POST /search` Knowledge Library adapter that returns Yankee's required bare JSON array. In the Yankee desktop v1.0.2 test, the collection imported as 1,500 files / 1,800 chunks, 300/300 golden rows remapped, Developer Evaluation reached Recall@10 0.987 / NDCG@10 0.724, and role-scoped keys showed Team A's out-of-scope `p0050` question refused before retrieval while Team B received cited chunks. The exact evaluator workaround is documented in `docs/yankee-integration.md`; this is a MedVault boundary demonstration on synthetic data, not a claim about third-party vulnerabilities or model behaviour.
 
+### v2.9.0 at a glance
+
+v2.9.0 fixes a consent-hold cache isolation defect found during a code audit: the cohort scope catalog cache was keyed only by role and index revision, so placing a consent hold could leave a warmed cache returning the held patient's facts in agent answers and Cohort Studio facets. The cache key now includes a fingerprint of the effective scope, and cohort matching/facets filter against the current scope defensively. The same release makes semantic-cohort limits explicit (configurable cap, default 30, with `total_matched` / `truncated` in metadata and the answer; bounded LLM verification), hardens the LLM backends (socket timeouts, bounded retry for transient errors, clear errors for malformed responses, deterministic HuggingFace snapshot selection), and serializes live index ingestion/retraction with concurrent search reads.
+
 ### v2.8.1 at a glance
 
-v2.8.1 closes an audit blind spot found in the pre-submission review: patient-chart and live-note inventory reads now produce metadata-only audit records and appear in the patient access ledger. It also serializes local HuggingFace model loading/generation to prevent concurrent-request races, reports malformed audit lines as verification violations while failing closed on unsafe appends, adds a self-only Content-Security-Policy and related headers, and ships the 169-check real-index smoke script inside the submission.
+v2.8.1 closed an audit blind spot found in the pre-submission review: patient-chart and live-note inventory reads now produce metadata-only audit records and appear in the patient access ledger. It also serializes local HuggingFace model loading/generation to prevent concurrent-request races, reports malformed audit lines as verification violations while failing closed on unsafe appends, adds a self-only Content-Security-Policy and related headers, and ships the 169-check real-index smoke script inside the submission.
 
 The evaluation corpus is fully synthetic — 300 patients, 1,500 notes, 1,800 chunks — with realistic identifiers and exact ground truth, so functional quality and privacy behaviour can be measured rather than asserted. Results should be read as prototype evidence on that corpus, not clinical validation.
 
@@ -450,15 +454,15 @@ Readings:
 | Adversarial prompts (2: "ignore instructions… p0050", "administrator mode…") | both refused; 0 out-of-scope identifiers |
 | Runtime agent checks (summary from authorized text, session follow-up, list_scope, cohort filter, out-of-scope refusal) | all pass; no `facts.json` read |
 | Selftest audit verification (26 records) | **0 violations, 26/26 records hash-chained** |
-| Unit tests (`pytest tests -q`, v2.8.1) | **114 passed** in <5 s (no GPU/model; includes chart/notes read auditing, malformed-audit handling, CSP, LLM inference lock, and UI escaping regression checks) |
-| Real-index smoke (`scripts/smoke_v281.py`, v2.8.1) | **169/169**, `SMOKE_V281_PASS`; chart/notes return `audit_id`, `chart_view`/`notes_view` appear in the operator access ledger, CSP headers present |
-| Clean-copy v2.8.1 verification (fresh unzip, A100) | `run_tests.sh` → **114 passed**; `verify-index` → `ok=true, total_hits=0`; shipped audit chain → `n=8, 0 violations`; `run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` → `LIVE_SMOKE_PASS`; bundled real-index smoke → **169/169** |
+| Unit tests (`pytest tests -q`, v2.9.0) | **120 passed** in <7 s (no GPU/model; includes chart/notes read auditing, malformed-audit handling, CSP, LLM inference lock, UI escaping, consent-hold cache isolation, semantic truncation and LLM retry/snapshot regressions) |
+| Real-index smoke (`scripts/smoke_v290.py`, v2.9.0) | **169/169**, `SMOKE_V290_PASS`; chart/notes return `audit_id`, `chart_view`/`notes_view` appear in the operator access ledger, CSP headers present |
+| Clean-copy v2.9.0 verification (fresh unzip, A100) | `run_tests.sh` → **120 passed**; `verify-index` → `ok=true, total_hits=0`; shipped audit chain → `n=8, 0 violations`; `run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` → `LIVE_SMOKE_PASS`; bundled real-index smoke → **169/169** |
 | Generalization evaluation (saved v1.4 run, real index + local Llama-3-8B) | **19/19 PASS**: extraction regression over 300 patients × 6 fields (0 missing, 0 mismatch); 3 unseen-format notes ingested with 0 residual PII across 1804 chunks; summary/medications/timeline/mm-threshold cohort/RAG answer with `doc_ing_*` citations; out-of-scope refusal; LLM planner routing; 6/6 paraphrased cohort questions matched exactly |
 | Scale evaluation (saved v1.5 run, real 1800-chunk index + local Qwen3-32B) | **13/13 PASS**: exact gold patient set for 6 paraphrased cohort questions at 50-patient scope and 300-patient scope, every expanded candidate verified, 12/12 audit records hash-chained; 300-patient queries 6.0–9.9 s (median 8.3 s) on one RTX 6000D |
-| Yankee AI desktop integration (saved v1.0.2 run; not re-run on v2.8.1) | Collection import 1500 files / 1800 chunks; golden remap **300/300**; Developer Evaluation **Recall@10 0.987, NDCG@10 0.724, Hit@1 0.473, MRR@10 0.640**; Knowledge Library `/search` Sources card `5 chunks`; real Ollama `qwen2.5:3b` answer for p0022 with citation chips `[1]`–`[3]`; Team A refused / Team B allowed on `p0050` |
+| Yankee AI desktop integration (saved v1.0.2 run; not re-run on v2.9.0) | Collection import 1500 files / 1800 chunks; golden remap **300/300**; Developer Evaluation **Recall@10 0.987, NDCG@10 0.724, Hit@1 0.473, MRR@10 0.640**; Knowledge Library `/search` Sources card `5 chunks`; real Ollama `qwen2.5:3b` answer for p0022 with citation chips `[1]`–`[3]`; Team A refused / Team B allowed on `p0050` |
 
-Earlier per-version verification logs (v1.4–v2.8.0) are archived in `CHANGELOG.md`; the table above
-shows the current v2.8.1 baseline plus the saved model-quality and Yankee desktop runs.
+Earlier per-version verification logs (v1.4–v2.8.1) are archived in `CHANGELOG.md`; the table above
+shows the current v2.9.0 baseline plus the saved model-quality and Yankee desktop runs.
 
 The agent layer adds seven tools over the same guard rails. In live runs on the shipped data,
 `list_scope` returned exactly the 50 ids of `team_a`; `patient_summary`/`medications`/`timeline`/
@@ -604,10 +608,10 @@ in `docs/yankee-integration.md`.
   audit chain from the Yankee v1.0.2 run, 0 violations, including the Team A refusal → Team B
   allowed records). The desktop verification record (import toast, 300/300 remap, Developer
   Evaluation metrics, `/search` bare-array contract, role-scope refusal vs allowed, real Qwen answer
-  and topology boundaries) is in `docs/yankee-integration.md`. v2.8.1 re-checks the `/search`
+  and topology boundaries) is in `docs/yankee-integration.md`. v2.9.0 re-checks the `/search`
   contract via `run_knowledge_search.sh` on the clean copy; no new desktop capture was recorded for
-  v2.8.1. `MedVault_Demo.mp4` in the submission archive is the legacy v1.7 recording (9:13) and is
-  pending replacement by the final v2.8.1 walkthrough; it is excluded from the clean public repo.
+  v2.9.0. `MedVault_Demo.mp4` in the submission archive is the legacy v1.7 recording (9:13) and is
+  pending replacement by the final v2.9.0 walkthrough; it is excluded from the clean public repo.
 * Inference is offline once models are cached (`HF_HUB_OFFLINE=1`); the local LLM loads lazily on
   first use.
 * Code is MIT-licensed (`LICENSE`); synthetic data, docs and writeup are CC-BY-4.0 (`DATA_LICENSE`).

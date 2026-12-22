@@ -4,7 +4,29 @@ This file preserves the detailed release-by-release notes and verification log f
 
 ---
 
-# v2.8.1 (current)
+# v2.9.0 (current)
+
+- Fixed a consent-hold cache isolation bug: the scope catalog cache was keyed only by
+  `(role, index revision)`, so a hold/release (which changes the effective scope without bumping
+  the index) could reuse a stale catalog. The key now includes a fingerprint of the effective
+  scope, and cohort matching/facets filter against the current scope defensively.
+- Replaced the silent 8-patient cap in semantic cohort answers with an explicit configurable limit
+  (`MEDVAULT_SEMANTIC_COHORT_LIMIT`, default 30), reporting `total_matched` / `truncated` and a
+  visible note in the answer. Query-expansion LLM verification is bounded too and reports
+  `verification_capped` / `verified_candidates`.
+- Hardened LLM backends: `OpenAICompatLLM` uses per-request socket timeouts, retries transient
+  HTTP 408/429/5xx and connection/timeout/parse errors with bounded backoff, and raises clear
+  `RuntimeError`s for bad responses. `LocalHFLLM` selects a cached HF snapshot deterministically
+  (prefers config-bearing snapshots, newest mtime, tie-break by name) instead of `listdir()[0]`.
+- Added a re-entrant lock in `MedVaultIndex` so live `add_note` / `retract_note` and concurrent
+  `search` / `scope_chunks` reads cannot race on the in-memory arrays or BM25 statistics.
+- Added 6 regression tests; suite is **120 passed**. Renamed the bundled real-index smoke to
+  `scripts/smoke_v290.py` (`SMOKE_V290_PASS`, 169/169 checks); version bumped to `2.9.0` across
+  package, server, tests and shell wrappers.
+
+---
+
+# v2.8.1
 
 - Patient-chart and live-note inventory reads now write metadata-only `chart_view` / `notes_view`
   audit records; responses carry `audit_id` and the operator access ledger includes these reads.

@@ -199,9 +199,9 @@ third-party system.
 
 ## 5. Unit tests and live smoke test
 
-**Current release (v2.8.1).** `pytest tests -q` → **114 passed** in <5 s, and the bundled real-index
-smoke `scripts/smoke_v281.py` → **169/169** (`SMOKE_V281_PASS`). Clean-copy verification of the
-v2.8.1 archive on A100: `run_tests.sh` → **114 passed**; `verify-index` → `ok=true, total_hits=0`
+**Current release (v2.9.0).** `pytest tests -q` → **120 passed** in <7 s, and the bundled real-index
+smoke `scripts/smoke_v290.py` → **169/169** (`SMOKE_V290_PASS`). Clean-copy verification of the
+v2.9.0 archive on A100: `run_tests.sh` → **120 passed**; `verify-index` → `ok=true, total_hits=0`
 (1800 chunks); shipped `experiments/yankee_demo_audit.jsonl` → `n=8, 0 violations`;
 `run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` → `LIVE_SMOKE_PASS`.
 The detailed per-version log at the bottom of this section is historical traceability, not the
@@ -218,6 +218,13 @@ current test count. It covers:
 * semantic cohort fallback scoping, two-pass YES/NO verification dropping a selector false
   positive, full-scope query expansion over 70 patients (no 60-patient cap, verification removes a
   false positive), batched list-selection beyond 60 patients, LLM planner fallback routing + audit;
+* v2.9.0 regressions: consent hold placed after a warmed cohort query invalidates the cached scope
+  catalog for structured agent answers, semantic query expansion and Cohort Studio facets (and
+  release restores access); semantic cohort truncation reports `total_matched`/`truncated` instead
+  of a silent 8-patient cap; query-expansion LLM verification is bounded and reports
+  `verification_capped`/`verified_candidates`; `OpenAICompatLLM` retries transient failures,
+  forwards the timeout, fails fast on non-retryable HTTP errors and rejects malformed responses;
+  `LocalHFLLM` snapshot selection prefers config-bearing newest snapshots deterministically;
 * quote-verified LLM extraction fallback (accepts verbatim-quoted field, rejects fabricated field);
 * Chinese note de-identification, extraction, routing, thresholds and cohort query end to end;
 * live ingest path: role scope check, header + label redaction, residual PII rejection, chunks and
@@ -236,7 +243,7 @@ current test count. It covers:
 * benchmark metric helpers (`doc_metrics`, Wilson CI, percentile);
 * audit verifier: detects unauthorized retrieval, bad citation, out-of-scope identifier, unknown
   role, and hash-chain tampering;
-* REST API: `/`, `/examples`, `/health` (v2.8.1 + 7 tools + retrieval modes + auth/operator/role_auth flags +
+* REST API: `/`, `/examples`, `/health` (v2.9.0 + 7 tools + retrieval modes + auth/operator/role_auth flags +
   session/audit/consult/consent flags), `/roles` (403 without auth in key-auth mode, 200 for role and
   operator keys),
   `/ask`, `/agent` (incl. session_id and `privacy_composition`), `/cohort` (filters/facets/analytics/
@@ -304,9 +311,9 @@ current test count. It covers:
   B keeps zero/None and its JSON never contains team A's doc id or role; operator/global view still
   reports `index_stats_scope="global"` and auth-mode labels `role_keys`/`operator_keys`/`role_header`.
 
-### Historical verification log (v1.4–v2.8.1)
+### Historical verification log (v1.4–v2.9.0)
 
-Older per-version records are retained here for traceability; the current v2.8.1 baseline is
+Older per-version records are retained here for traceability; the current v2.9.0 baseline is
 summarized at the start of section 5.
 
 Live REST + UI smoke (`smoke_v14.py` on the real 1800-chunk index copy with local Llama-3-8B and
@@ -538,6 +545,21 @@ total_hits=0` (1800 chunks); `verify-audit` on shipped `experiments/yankee_demo_
 the bundled real-index smoke re-run against the clean extraction → **169/169**, `SMOKE_V281_PASS`.
 No new Yankee desktop capture was recorded for v2.8.1; the desktop evidence below is the v1.0.2
 run, while the v2.8.1 `/search` adapter contract is covered by the clean-copy smoke.
+
+**v2.9.0 verification (A100, 2026-12-22).** Deterministic suite → **120 passed** (adds consent-hold
+cache-isolation regressions for structured/semantic cohort answers and Cohort Studio facets,
+semantic truncation + bounded LLM verification, `OpenAICompatLLM` timeout/retry/malformed-response
+tests and deterministic HF snapshot selection). Real-index smoke renamed `scripts/smoke_v290.py`:
+**169/169**, `SMOKE_V290_PASS`; `/health` reports `2.9.0`, final audit chain n=41, 0 violations.
+Clean-copy v2.9.0 verification (fresh unzip of `MedVault_submission_v2.9.0.zip`, A100,
+2026-12-22): **80 files**; `run_tests.sh` → **120 passed**; `verify-index` → `ok=true,
+total_hits=0` (1800 chunks); `verify-audit` on shipped `experiments/yankee_demo_audit.jsonl` →
+`n=8, violations=[], ok=true, chain_records=8`; `run_knowledge_search.sh` →
+`KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` → `LIVE_SMOKE_PASS`; bundled real-index smoke →
+**169/169**, `SMOKE_V290_PASS`. The live-index concurrency lock is exercised by these real-index
+smoke/live runs; no new Yankee desktop capture was recorded for v2.9.0 (local machine intentionally
+not loaded), so the desktop evidence below remains the v1.0.2 run and the `/search` contract is
+covered on the v2.9.0 clean copy.
 
 Known boundary for the v1.9–v2.4 audit claims: the hash chain plus `expected_head`/`min_records` detects
 edits, mid-chain deletions, tail truncation, and whole-file rewrites **provided the operator pins

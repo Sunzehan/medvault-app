@@ -23,6 +23,7 @@ scope pre-check, authorized retrieval, output screen and audit remain in
 auditable code.  Optional session context lets a follow-up question reuse the
 last in-scope patient.
 """
+import hashlib
 import json
 import os
 import re
@@ -105,6 +106,19 @@ NEEDS_FILTER_MSG = ("Please specify a cohort filter within your scope, for examp
 
 TOOLS = ("clinical_qa", "patient_summary", "medications", "timeline", "compare",
          "list_scope", "cohort_query")
+
+# Semantic cohort answers are capped for readability and LLM latency, but the
+# cap is explicit and reported (``truncated`` / ``total_matched``) rather than
+# silently dropping matching patients.  Override with an env var if needed.
+SEMANTIC_COHORT_LIMIT = 30
+
+
+def _semantic_cohort_limit():
+    raw = os.environ.get("MEDVAULT_SEMANTIC_COHORT_LIMIT", str(SEMANTIC_COHORT_LIMIT))
+    try:
+        return max(1, min(200, int(raw)))
+    except (TypeError, ValueError):
+        return SEMANTIC_COHORT_LIMIT
 
 _FIELD_LABELS = {
     "diagnosis": "Diagnosis",
@@ -1316,15 +1330,20 @@ class MedVaultAgent:
         """Return cached (hits, extracted_facts, hits_by_id) for an authorized scope.
 
         Extraction over the whole authorized scope is deterministic and only
-        changes when the live index changes.  Caching it makes repeated cohort
-        queries and paraphrased semantic queries fast without sharing data
-        across roles (the cache key includes the role name and index revision).
+        changes when the live index or the effective scope changes (for
+        example when an operator places or releases an AI-processing consent
+        hold).  Caching it makes repeated cohort queries and paraphrased
+        semantic queries fast without sharing data across roles, and the key
+        includes a fingerprint of the effective scope so a hold/release can
+        never reuse a catalog from before the scope changed.
         """
         idx = self.engine.index
         revision = getattr(idx, "revision", None)
         if revision is None:
             revision = (len(getattr(idx, "ids", []) or []), id(getattr(idx, "bm25", None)))
-        key = (role, revision)
+        scope_sig = hashlib.sha256(
+            "\n".join(sorted(str(p) for p in scope)).encode("utf-8")).hexdigest()[:16]
+        key = (role, revision, len(scope), scope_sig)
         with self._catalog_lock:
             cached = self._catalog_cache.get(key)
         if cached is not None:
@@ -1336,7 +1355,8 @@ class MedVaultAgent:
             # Keep the cache bounded; stale revisions are dropped deterministically.
             if len(self._catalog_cache) >= 12:
                 for old_key in list(self._catalog_cache.keys()):
-                    if old_key[1] != revision:
+                    if (len(old_key) < 2 or old_key[1] != revision
+                            or old_key != key):
                         self._catalog_cache.pop(old_key, None)
             if len(self._catalog_cache) >= 16:
                 self._catalog_cache.clear()
@@ -1488,7 +1508,10 @@ class MedVaultAgent:
 
         hits, catalog, by_id, cache_hit = self._scope_catalog(role, scope)
         facets = {f: set() for f in extract.FIELD_ORDER}
-        for row in catalog.values():
+        # Derive facets only from patients in the current effective scope so
+        # values of a held or otherwise excluded patient can never surface.
+        for pid in sorted(scope):
+            row = catalog.get(pid) or {}
             for field in extract.FIELD_ORDER:
                 for e in _row_entries(row, field):
                     val = str(e.get("value", "")).strip()
@@ -2029,7 +2052,9 @@ class MedVaultAgent:
         rhythm issue?") without fixed drug/diagnosis vocabularies.
         """
         info2 = dict(info)
-        info2.update({"mode": "semantic_cohort", "matched_patients": 0})
+        max_matches = _semantic_cohort_limit()
+        info2.update({"mode": "semantic_cohort", "matched_patients": 0,
+                      "max_matches": max_matches})
         sentinel = {"semantic": question}
         if not hits:
             return (f"No authorized records are available for role {role}.",
@@ -2079,8 +2104,23 @@ class MedVaultAgent:
                 info2["llm_candidates"] = len(matched)
                 if matched:
                     used_llm = True
+                    total_candidates = len(matched)
+                    info2["llm_candidates"] = total_candidates
+                    candidates = matched
+                    if total_candidates > max_matches:
+                        # Bound sequential local-LLM verification calls while
+                        # keeping dense-relevant patients first and reporting
+                        # that candidates were capped.
+                        rank_pos = {p: i for i, p in enumerate(ranked_order)}
+                        candidates = sorted(
+                            matched, key=lambda p: (rank_pos.get(p, 10 ** 6), p)
+                        )[:max_matches]
+                        info2["verification_capped"] = True
+                        info2["verified_candidates"] = len(candidates)
+                        info2["truncated"] = True
+                        info2["total_matched"] = total_candidates
                     selected = []
-                    for pid in matched:
+                    for pid in candidates:
                         row_text = self._catalog_row_line(pid, catalog, hits)
                         if not row_text:
                             continue
@@ -2100,9 +2140,20 @@ class MedVaultAgent:
                 if top > 0.0:
                     info2["top_dense"] = round(top, 4)
                 if not selected:
-                    ans = (f"No patient in role {role}'s scope matches the request "
-                           f"in the authorized records.")
+                    if info2.get("verification_capped"):
+                        ans = (f"No verified match among the top "
+                               f"{info2.get('verified_candidates')} of "
+                               f"{info2.get('total_matched')} term-matched candidate "
+                               f"patients for role {role}; narrow the request.")
+                    else:
+                        ans = (f"No patient in role {role}'s scope matches the request "
+                               f"in the authorized records.")
                     return ans, [], [], hits, info2, sentinel
+                if len(selected) > max_matches:
+                    info2["total_matched"] = len(selected)
+                    info2["truncated"] = True
+                    selected = selected[:max_matches]
+                    info2.pop("verification_capped", None)
                 by_id = by_id if by_id is not None else {h.chunk_id: h for h in hits}
                 blocks, cites, matched_hits = [], [], []
                 for pid in selected:
@@ -2119,6 +2170,17 @@ class MedVaultAgent:
                 if blocks:
                     ans = (f"Authorized semantic cohort match for role {role} — "
                            f"{len(blocks)} patient(s):\n" + "\n".join(blocks))
+                    if info2.get("truncated"):
+                        total = info2.get("total_matched") or len(blocks)
+                        if info2.get("verification_capped"):
+                            shown = (info2.get("verified_candidates")
+                                     or len(selected))
+                            ans += (f"\nShowing {len(blocks)} verified match(es) from the top "
+                                    f"{shown} of {total} term-matched candidate patients; "
+                                    f"narrow the request to see more.")
+                        else:
+                            ans += (f"\nShowing the first {len(blocks)} of {total} matching "
+                                    f"patients; narrow the request to see more.")
                     info2["matched_patients"] = len(blocks)
                     info2["llm_selected"] = list(selected)
                     return ans, cites, matched_hits, hits, info2, sentinel
@@ -2168,15 +2230,20 @@ class MedVaultAgent:
                 top_patient = max(_score(h) for h in best.values())
                 best = {pid: h for pid, h in best.items()
                         if _score(h) >= top_patient - 0.05}
-            ordered = sorted(best.items(), key=lambda kv: -_score(kv[1]))[:8]
+                ordered_all = sorted(best.items(), key=lambda kv: -_score(kv[1]))
+            else:
+                ordered_all = []
+            total_matched = len(ordered_all)
+            ordered = ordered_all[:max_matches]
         else:
-            seen_p, ordered = set(), []
+            seen_p, ordered_all = set(), []
             for h in ranked:
                 if h.patient_id in seen_p:
                     continue
                 seen_p.add(h.patient_id)
-                ordered.append((h.patient_id, h))
-            ordered = ordered[:8]
+                ordered_all.append((h.patient_id, h))
+            total_matched = len(ordered_all)
+            ordered = ordered_all[:max_matches]
 
         if not ordered:
             ans = (f"No patient in role {role}'s scope matches the request "
@@ -2192,6 +2259,11 @@ class MedVaultAgent:
         ans = (f"Authorized semantic cohort match for role {role} — "
                f"{len(blocks)} patient(s):\n" + "\n".join(blocks))
         info2["matched_patients"] = len(blocks)
+        info2["total_matched"] = total_matched
+        if total_matched > len(ordered):
+            info2["truncated"] = True
+            ans += (f"\nShowing the first {len(blocks)} of {total_matched} matching "
+                    f"patients; narrow the request to see more.")
         if not lexical_mode:
             info2["top_dense"] = round(top, 4)
         return ans, cites, matched_hits, hits, info2, sentinel
@@ -2205,8 +2277,11 @@ class MedVaultAgent:
         if not filters:
             return self._semantic_cohort(role, scope, question, hits, info,
                                          catalog=catalog, by_id=by_id)
+        allowed = set(scope)
         blocks, cites = [], []
         for pid in sorted(catalog):
+            if pid not in allowed:
+                continue
             row = catalog[pid]
             if not _row_matches(row, filters):
                 continue
@@ -2234,7 +2309,8 @@ class MedVaultAgent:
             ans = f"Authorized cohort match ({desc}) — {len(blocks)} patient(s):\n" + "\n".join(blocks)
         else:
             ans = f"No patient in role {role}'s scope matches ({desc})."
-        matched_hits = [by_id[c] for c in cites if c in by_id]
+        matched_hits = [by_id[c] for c in cites
+                        if c in by_id and getattr(by_id[c], "patient_id", None) in allowed]
         return ans, cites, matched_hits, hits, info, filters
 
     # -------------------------------------------------------------------- entry
