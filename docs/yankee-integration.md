@@ -6,7 +6,15 @@ loopback tunnels connect it to the A100 host that runs the MedVault FastAPI serv
 (`qwen2.5:3b` on GPU 1). This is a controlled on-premises-style demo, **not** a claim that the
 entire stack runs on one laptop with networking disabled. No external cloud service is used.
 
-**v2.9.2 status.** v2.9.2 is a clinical chart-QA correctness and privacy patch (single-patient
+**v2.9.3 status.** v2.9.3 is a chart-QA grounding patch (an LLM answer containing any
+number absent from the authorized records is withheld in favour of deterministic cited
+extracts, `numeric_fallback`) and does not change the `/search` adapter contract. It is
+re-checked in the v2.9.3 clean copy with `scripts/run_knowledge_search.sh`
+(`KNOWLEDGE_SEARCH_PASS`) and `scripts/smoke_v293.py` (180 checks); the desktop capture was
+**not** re-run to avoid loading the local machine. The desktop metrics below remain evidence
+for the v1.0.2 desktop run on the same synthetic collection, not a new v2.9.3 desktop session.
+
+**v2.9.2 status (historical).** v2.9.2 is a clinical chart-QA correctness and privacy patch (single-patient
 chart QA, required citations with deterministic fallback, de-identified user questions before LLM
 prompts, Chinese retrieval/cohort lexicon, tighter negation/allergy extraction) and does not change
 the `/search` adapter contract. It is re-checked in the v2.9.2 clean copy with

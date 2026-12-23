@@ -680,7 +680,7 @@ def test_rest_knowledge_endpoint_bearer_and_role_header(tmp_path):
     client = TestClient(create_app(engine, MedVaultAgent(engine, facts=FACTS),
                                    knowledge_keys={"secret-a": "team_a"}))
     h = client.get("/health").json()
-    assert h["version"] == "2.9.2" and h["knowledge_library"]["endpoint"] == "/search"
+    assert h["version"] == "2.9.3" and h["knowledge_library"]["endpoint"] == "/search"
     assert {"dense", "hybrid", "bm25"} <= set(h["retrieval_modes"])
     payload = {"query": "What is the diagnosis for patient p0001?", "top_k": 2}
     assert client.post("/search", json=payload).status_code == 403
@@ -888,7 +888,7 @@ def test_rest_role_key_auth_session_and_ingest(tmp_path):
         role_keys={"secret-a": "team_a", "secret-b": "team_b"},
         operator_keys={"op-secret": "auditor"}))
     h = client.get("/health").json()
-    assert h["version"] == "2.9.2" and h["auth_required"] is True
+    assert h["version"] == "2.9.3" and h["auth_required"] is True
     assert h["role_auth"] is True
     assert h["operator_auth"] is True
     assert client.get("/auth/me", headers={"Authorization": "Bearer wrong"}).status_code == 403
@@ -1529,7 +1529,7 @@ def test_rest_audit_filters_console_details_and_privacy_status(tmp_path):
         "endpoint": "agent", "limit": 100}).json()["n_matched"] >= 1
 
     ps = client.get("/privacy/status").json()
-    assert ps["version"] == "2.9.2"
+    assert ps["version"] == "2.9.3"
     ac = ps["access_control"]
     assert ac["mode"] == "role_header"
     assert {r["role"] for r in ac["bound_roles"]} == {"team_a", "team_b"}
@@ -3145,7 +3145,7 @@ def test_patient_notes_inventory_and_request_body_limit(tmp_path):
                                     role_keys={"ka": "team_a"},
                                     max_body_bytes=800))
     lh = limited.get("/health").json()
-    assert lh["version"] == "2.9.2" and lh["limits"]["max_body_bytes"] == 800
+    assert lh["version"] == "2.9.3" and lh["limits"]["max_body_bytes"] == 800
     big = limited.post("/ask", headers=ha, json={
         "role": "team_a", "question": "x" * 1200})
     assert big.status_code == 413 and "too large" in big.json()["detail"]
@@ -3325,7 +3325,7 @@ def test_operator_only_auth_fails_closed_for_role_endpoints(tmp_path):
     ho = {"Authorization": "Bearer op"}
 
     h = client.get("/health").json()
-    assert h["version"] == "2.9.2"
+    assert h["version"] == "2.9.3"
     assert h["auth_required"] is True
     assert h["role_auth"] is False and h["operator_auth"] is True
 
@@ -3375,7 +3375,7 @@ def test_operator_only_auth_fails_closed_for_role_endpoints(tmp_path):
     ps = client.get("/privacy/status", headers=ho)
     assert ps.status_code == 200
     psj = ps.json()
-    assert psj["version"] == "2.9.2"
+    assert psj["version"] == "2.9.3"
     ac = psj["access_control"]
     assert ac["mode"] == "operator_keys" and ac["operator_keys"] == 1
     assert ac["scope"] == "operator"
@@ -4275,3 +4275,49 @@ def test_chinese_query_expansion_and_cohort_parsing(tmp_path):
     engine.ask("team_a", "患者 p0001 的诊断是什么？")
     q = index.calls[-1]["question"]
     assert "患者 p0001 的诊断是什么？" in q and "diagnosis" in q
+
+
+# --------------------------------------------------- v2.9.3 numeric grounding
+
+def test_guard_unsupported_numbers_normalizes_equal_values():
+    hits = [Hit("doc_0001_0__0", "doc_0001_0", "p0001", CHUNK_1)]
+    # Leading and trailing zeros compare numerically: 01 == 1, 6.70 == 6.7.
+    assert guard.unsupported_numbers(
+        "A1c 6.70 on day 01; visit 2026-1-19 [doc_0001_0__0].", hits) == []
+    assert guard.unsupported_numbers(
+        "A1c 9.9 [doc_0001_0__0].", hits) == ["9.9"]
+
+
+def test_pipeline_unsupported_number_falls_back_to_grounded_extract(tmp_path):
+    engine, index, llm, registry, roles, audit_path = make_engine(
+        tmp_path,
+        reply="The diagnosis is multiple sclerosis and the hemoglobin A1c is 9.9 "
+              "[doc_0001_0__0].")
+    rec = engine.ask("team_a", "What is the diagnosis and HbA1c for patient p0001?")
+    assert not rec["refused"]
+    assert rec.get("numeric_fallback") is True
+    assert rec["generation_backend"] == "deterministic_extractive"
+    assert rec["citations"] == ["doc_0001_0__0"]
+    assert rec["guard"]["numeric_fallback"] is True
+    assert rec["guard"]["unsupported_numbers"] == ["9.9"]
+    assert "grounded extracts" in rec["answer"]
+    assert "9.9" not in rec["answer"]
+
+
+def test_pipeline_grounded_numbers_keep_llm_answer(tmp_path):
+    engine, index, llm, registry, roles, audit_path = make_engine(
+        tmp_path,
+        reply="The diagnosis is multiple sclerosis with hemoglobin A1c 6.7 "
+              "[doc_0001_0__0].")
+    rec = engine.ask("team_a", "What is the diagnosis and HbA1c for patient p0001?")
+    assert not rec["refused"]
+    assert rec.get("numeric_fallback") is None
+    assert rec["guard"]["unsupported_numbers"] == []
+    assert "6.7" in rec["answer"]
+    assert "grounded extracts" not in rec["answer"]
+
+
+def test_webui_has_numeric_fallback_badge():
+    from medvault.webui import INDEX_HTML
+    assert "rec.numeric_fallback" in INDEX_HTML
+    assert "numeric fallback · unverified number withheld" in INDEX_HTML

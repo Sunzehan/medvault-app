@@ -179,9 +179,10 @@ class MedVaultEngine:
                           guard={"answer_findings": findings})
             return finish()
 
-        # 6) citation check + numeric grounding diagnostics.  Never surface an
-        # answer with no valid citation or with fabricated citation ids: fall
-        # back to deterministic cited extracts from the same authorized hits.
+        # 6) citation + numeric grounding enforcement.  Never surface an
+        # answer with no valid citation, an unknown citation id, or a number
+        # absent from the authorized records: fall back to deterministic cited
+        # extracts from the same authorized hits.
         cited, unknown = guard.parse_citations(ans, hits)
         if not cited or unknown:
             fallback_reason = "unknown_citation" if unknown else "missing_citation"
@@ -199,9 +200,26 @@ class MedVaultEngine:
                        "citation_fallback": fallback_reason,
                        "unsupported_numbers": guard.unsupported_numbers(fallback, hits)})
             return finish()
+        unsupported = guard.unsupported_numbers(ans, hits)
+        if unsupported:
+            fallback = self._extractive_answer(
+                hits,
+                note=("Model answer was withheld because it contained numbers not "
+                      "found in the authorized records; showing grounded extracts "
+                      "from authorized records:"))
+            fb_cited, _fb_unknown = guard.parse_citations(fallback, hits)
+            record.update(
+                answer=fallback, citations=fb_cited,
+                generation_backend="deterministic_extractive",
+                numeric_fallback=True,
+                guard={"unknown_citations": unknown,
+                       "missing_citations": False,
+                       "numeric_fallback": True,
+                       "unsupported_numbers": unsupported})
+            return finish()
         record.update(answer=ans, citations=cited,
                       guard={"unknown_citations": unknown,
-                             "unsupported_numbers": guard.unsupported_numbers(ans, hits)})
+                             "unsupported_numbers": unsupported})
         return finish()
 
     @staticmethod

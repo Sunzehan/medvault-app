@@ -4,7 +4,26 @@ This file preserves the detailed release-by-release notes and verification log f
 
 ---
 
-# v2.9.2 (current)
+# v2.9.3 (current)
+
+- **Numeric grounding is now blocking, not diagnostic.** If the LLM answer contains
+  any number not present in the authorized record chunks (even with valid citations),
+  `MedVaultEngine.ask` withholds it and returns deterministic cited extracts. The
+  response records `numeric_fallback: true`, `generation_backend="deterministic_extractive"`
+  and the offending tokens in `guard.unsupported_numbers`; the Chat UI displays an amber
+  "numeric fallback · unverified number withheld" badge.
+- **Numeric equality normalization.** `guard.unsupported_numbers` compares canonical
+  values so leading/trailing zeros (`01 == 1`, `6.70 == 6.7`) do not cause false positives
+  for dates or lab values.
+- **Tests and validation:** 4 new regressions (**140 passed**, A100); `scripts/smoke_v292.py`
+  renamed to `scripts/smoke_v293.py` with a real-index hallucinated-number check
+  (**180/180**, `SMOKE_V293_PASS`). Clean-copy verification of `MedVault_submission_v2.9.3.zip`
+  on A100: 81 files, 140 passed, `verify-index` 0 hits, shipped audit sample `n=26` 0 violations,
+  `KNOWLEDGE_SEARCH_PASS`, `LIVE_SMOKE_PASS`, `180/180` `SMOKE_V293_PASS`.
+
+---
+
+# v2.9.2
 
 - **Patient-scoped chart QA:** `/ask` and `clinical_qa` now require exactly one named or
   session-bound patient before retrieval. A scope-wide question ("What is the diagnosis?") returns

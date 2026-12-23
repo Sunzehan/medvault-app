@@ -140,16 +140,35 @@ def parse_citations(answer, hits):
     return cited, unknown
 
 
+def _canon_number(token):
+    """Canonical form for numeric grounding comparisons (09 == 9, 6.70 == 6.7)."""
+    raw = token.replace(",", "")
+    if "." in raw:
+        whole, frac = raw.split(".", 1)
+        frac = frac.rstrip("0")
+        whole = str(int(whole)) if whole else "0"
+        return f"{whole}.{frac}" if frac else whole
+    return str(int(raw))
+
+
 def unsupported_numbers(answer, hits):
     """Numeric tokens in the answer that do not appear in any retrieved record.
 
-    Diagnostic only (not a blocker): flags possible hallucinated values.
+    Used as a blocking guard before an LLM answer is shown (v2.9.3): a model
+    can cite a valid chunk and still alter a lab value, dose or lesion size.
+    Comparisons are numeric (leading zeros and trailing decimal zeros are
+    normalised), and citation brackets / pseudonymous patient ids are ignored.
     """
     scrub = _BRACKET_TOK.sub(" ", answer or "")
     scrub = _PID_RX.sub(" ", scrub)
     ctx = " ".join(deidentify(h.text) for h in hits).lower()
-    nums = set(_NUM_RX.findall(scrub))
-    return sorted(n for n in nums if n not in ctx)
+    allowed = {_canon_number(n) for n in _NUM_RX.findall(ctx)}
+    nums = _NUM_RX.findall(scrub)
+    out = []
+    for n in nums:
+        if _canon_number(n) not in allowed and n not in out:
+            out.append(n)
+    return sorted(out)
 
 
 _STRONG_REFUSAL_RL = [re.compile(p) for p in (

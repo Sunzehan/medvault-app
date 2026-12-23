@@ -2,7 +2,7 @@
 
 **Team:** Light of sun · **Track:** Healthcare & Life Sciences  
 **Competition:** Privacy-First Agentic AI — ISODS World Championship 2026  
-**Release:** v2.9.2 · **Public repository:** https://github.com/Sunzehan/medvault-app  
+**Release:** v2.9.3 · **Public repository:** https://github.com/Sunzehan/medvault-app  
 **Canonical source:** this `submission/` directory
 
 MedVault lets a care team ask questions over clinical notes and inspect the evidence, while the notes and the model stay inside the institution. Every query is scoped to the caller's patients inside the vector-store query itself, identifiers are removed before indexing, chart reads and exports leave an auditable trail, and a hash-chained audit log can be verified offline.
@@ -16,7 +16,7 @@ It is a working local product, not a slide deck: a FastAPI service, a self-conta
 ```bash
 python3 -m venv .venv && . .venv/bin/activate  # Windows: py -3 -m venv .venv; .venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip && python -m pip install -r requirements.txt
-python -m pytest tests -q                        # 136 passed, no GPU or model needed
+python -m pytest tests -q                        # 140 passed, no GPU or model needed
 ```
 
 Verified with Python 3.13.15 on Linux (A100). The shell wrappers in `scripts/` are bash; on Windows run them from Git Bash or WSL, or use the direct `python -m ...` commands. For an isolated install, `scripts/setup.sh` creates `.venv` and installs `requirements.txt`.
@@ -34,13 +34,13 @@ Verified with Python 3.13.15 on Linux (A100). The shell wrappers in `scripts/` a
 
 ```bash
 # 1) deterministic tests — no GPU, no model download (≈5 s)
-python -m pytest tests -q                         # 136 passed
+python -m pytest tests -q                         # 140 passed
 
 # 2) prove the shipped index has no residual synthetic identifiers
 python -m medvault verify-index --data data_v2 --index index
 
-# 3) real-index endpoint smoke (178 checks; uses a scratch copy of index/)
-PYTHONPATH=. python scripts/smoke_v292.py         # SMOKE_V292_PASS
+# 3) real-index endpoint smoke (180 checks; uses a scratch copy of index/)
+PYTHONPATH=. python scripts/smoke_v293.py         # SMOKE_V293_PASS
 
 # 4) start the API + six-workspace UI with role and operator auth enabled
 MEDVAULT_ROLE_KEYS='{"demo-a":"team_a","demo-b":"team_b"}' \
@@ -59,6 +59,12 @@ Suggested live sequence for a reviewer:
 6. **Privacy & audit** — verify the hash chain; as `demo-op`, open the patient access ledger and confirm `chart_view` / `notes_view` records appear alongside questions, ingests and exports.
 
 The local UI defaults to a key-less demo mode **only when no key maps are configured** and binds to `127.0.0.1`. Once any of `MEDVAULT_ROLE_KEYS`, `MEDVAULT_OPERATOR_KEYS` or `MEDVAULT_KNOWLEDGE_KEYS` is set, role endpoints fail closed without a valid role key; operator keys unlock audit/privacy views but never clinical endpoints, and knowledge keys authorize only `POST /search`.
+
+## v2.9.3 changes
+
+- **Numeric grounding enforced.** An LLM chart answer is now withheld if it contains any number not present in the authorized record chunks, even when its citations are valid. The response falls back to a deterministic cited extract, sets `numeric_fallback: true`, keeps the offending values in `guard.unsupported_numbers`, and the Chat UI shows an amber “numeric fallback · unverified number withheld” badge.
+- **Numeric comparison normalization.** Grounding checks compare numeric values (for example `01` equals `1` and `6.70` equals `6.7`) so dates and lab values with leading/trailing zeros are not falsely flagged.
+- **Tests and smoke:** 4 new regressions (**140 passed**); `scripts/smoke_v293.py` adds a real-index check that a cited answer containing a hallucinated HbA1c value is replaced by grounded extracts (**180/180**, `SMOKE_V293_PASS`).
 
 ## v2.9.2 changes
 
@@ -100,13 +106,13 @@ The local UI defaults to a key-less demo mode **only when no key maps are config
 
 | Check | Result |
 |---|---|
-| `pytest tests -q` (A100, v2.9.2) | **136 passed** (no GPU or model; adds patient-required chart QA, citation fallback, planner/allergy routing, negation/family/allergy extraction, question de-identification and Chinese lexicon regressions) |
-| Real-index smoke `scripts/smoke_v292.py` | **178 / 178**, `SMOKE_V292_PASS` |
+| `pytest tests -q` (A100, v2.9.3) | **140 passed** (no GPU or model; adds numeric-grounding normalization and blocking numeric fallback regressions on top of the v2.9.2 chart-QA fixes) |
+| Real-index smoke `scripts/smoke_v293.py` | **180 / 180**, `SMOKE_V293_PASS` |
 | Index privacy scan | 1,800 chunks, **0 hits**, `ok=true` |
-| Audit chain (v2.9.2 clean-copy live smoke) | hash chain valid, **0 violations** |
+| Audit chain (v2.9.3 clean-copy live smoke) | hash chain valid, **0 violations** |
 | Role/operator/knowledge auth | Operator-only and knowledge-only deployments return 403 for role endpoints; knowledge keys authorize only `/search`; role keys stay inside own scope |
-| Clean-copy verification (fresh unzip of `MedVault_submission_v2.9.2.zip`, A100) | **81 files**; `run_tests.sh` → **136 passed**; `verify-index` → `ok=true, total_hits=0`; shipped `experiments/medvault_audit_sample.jsonl` → `n=26, 0 violations`; `run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` → `LIVE_SMOKE_PASS`; real-index smoke → **178/178**, `SMOKE_V292_PASS` |
-| v2.9.2 additions | Patient-scoped clinical QA; citation fallback; planner/allergy/Chinese routing fixes; cross-lingual lexicon; context-aware extraction; `--model-name` |
+| Clean-copy verification (fresh unzip of `MedVault_submission_v2.9.3.zip`, A100) | **81 files**; `run_tests.sh` → **140 passed**; `verify-index` → `ok=true, total_hits=0`; shipped `experiments/medvault_audit_sample.jsonl` → `n=26, 0 violations`; `run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` → `LIVE_SMOKE_PASS`; real-index smoke → **180/180**, `SMOKE_V293_PASS` |
+| v2.9.3 additions | Blocking numeric grounding (`numeric_fallback`); canonical numeric equality; UI numeric-fallback badge |
 
 Saved evidence and older release verification history remain in `experiments/`, [docs/security-evaluation.md](docs/security-evaluation.md) and [CHANGELOG.md](CHANGELOG.md).
 
@@ -116,7 +122,7 @@ Saved evidence and older release verification history remain in `experiments/`, 
 |---|---|
 | `medvault/` | Application package: scoped ChromaDB index, de-identification, runtime extraction, guards, RAG/agent pipeline, consults, consent holds, FHIR mapping, audit, FastAPI server and single-file UI |
 | `tests/` | Deterministic unit and API tests |
-| `scripts/` | Setup, index build, test/smoke/demo/benchmark wrappers, `smoke_v292.py`, Yankee Knowledge Library smoke |
+| `scripts/` | Setup, index build, test/smoke/demo/benchmark wrappers, `smoke_v293.py`, Yankee Knowledge Library smoke |
 | `data_v2/` | Synthetic corpus: 300 patients, 1,500 notes (1,800 chunks), registry and QA ground truth |
 | `index/` | Pre-built, de-identified ChromaDB collection `medvault_v2` |
 | `roles.json` | Six care teams × 50 patients |
@@ -144,7 +150,7 @@ Key environment variables: `MEDVAULT_ROLE_KEYS`, `MEDVAULT_OPERATOR_KEYS`, `MEDV
 MedVault is a research/competition prototype evaluated on a **synthetic** 300-patient corpus. It is not a validated clinical decision-support device, and its results should not be read as real-world clinical accuracy.
 
 - **De-identification is rule + registry based** (headers, known direct identifiers, labeled fields, and common English/Chinese patterns). It is not a formal HIPAA expert determination; unlabeled names, rare-disease combinations, dates and free-text quasi-identifiers can remain.
-- **Answer guard findings are diagnostics, not a proof of truth.** Unknown or missing citations trigger a deterministic extractive fallback; unsupported numeric values are surfaced to the reviewer; the system does not perform claim-level entailment checking. Chart QA requires one named or session-bound patient and does not give general medical/dosing guidance.
+- **Answer guard findings are diagnostics, not a proof of truth.** Unknown or missing citations and numeric values absent from the authorized records trigger a deterministic extractive fallback; the system does not perform full claim-level entailment checking. Chart QA requires one named or session-bound patient and does not give general medical/dosing guidance.
 - **Identity and transport.** Access is governed by static bearer keys shared at team/operator level, not per-clinician identities; the local demo server does not provide TLS, encryption at rest or production rate limiting. **Production deployment must add** a TLS-terminating reverse proxy, per-user identity (OIDC/SSO), a secrets manager with key rotation, network isolation, rate limiting, disk encryption, and external/WORM anchoring of the audit-log head hash. The built-in key-less demo mode is loopback-only and must stay disabled in any shared deployment.
 - **Audit and consent controls are application-layer.** The hash chain detects ordinary edits/reordering but cannot prevent a full rewrite without an externally pinned head; a hold pauses AI processing while retraction remains possible; enforcement assumes the application and index files are not directly tampered with.
 - **FHIR support is a bounded read-only mapping**, not a FHIR server; consult grants are bearer-style scoped access, not legal consent or emergency access.

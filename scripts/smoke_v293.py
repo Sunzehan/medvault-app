@@ -24,7 +24,7 @@ from medvault.roles import load_roles
 from medvault.server import create_app
 
 WORK = Path(os.environ.get("MEDVAULT_SMOKE_WORK")
-            or tempfile.mkdtemp(prefix="medvault_smoke_v292_"))
+            or tempfile.mkdtemp(prefix="medvault_smoke_v293_"))
 WORK.mkdir(parents=True, exist_ok=True)
 INDEX = WORK / "index"
 if INDEX.exists():
@@ -37,7 +37,7 @@ CONSENTS = WORK / "consents.json"
 
 
 class DummyLLM:
-    name = "dummy-v292"
+    name = "dummy-v293"
 
     def chat(self, system, user, max_new_tokens=220):
         return "The patient has stage II breast carcinoma. [doc_0022_0__0]"
@@ -73,7 +73,7 @@ def check(name, cond, detail=""):
 
 
 h = c.get("/health").json()
-check("health v2.9.2", h.get("version") == "2.9.2", str(h.get("version")))
+check("health v2.9.3", h.get("version") == "2.9.3", str(h.get("version")))
 check("health secure defaults", h.get("auth_required") is True and h.get("role_auth") is True
       and h.get("operator_auth") is True
       and h.get("session_persistence") is True
@@ -422,7 +422,7 @@ check("audit anchor match", av2.get("ok") is True)
 av3 = c.get("/audit/verify", params={"expected_head": "0" * 64}, headers=ho).json()
 check("audit anchor mismatch detected", av3.get("ok") is False and any(x.get("kind") == "audit_head_mismatch" for x in av3.get("violations", [])))
 ps = c.get("/privacy/status", headers=ha).json()
-check("privacy/status role-scoped", ps.get("version") == "2.9.2"
+check("privacy/status role-scoped", ps.get("version") == "2.9.3"
       and ps.get("index_stats_scope") == "role"
       and ps.get("access_control", {}).get("mode") == "role_keys"
       and ps.get("access_control", {}).get("operator_keys") == 1
@@ -435,7 +435,7 @@ check("privacy/status role-scoped", ps.get("version") == "2.9.2"
       and ps.get("consults", {}).get("persistent") is True,
       json.dumps({"ops": ps.get("operations"), "consults": ps.get("consults")}))
 psop = c.get("/privacy/status", headers=ho).json()
-check("privacy/status operator operations", psop.get("version") == "2.9.2"
+check("privacy/status operator operations", psop.get("version") == "2.9.3"
       and psop.get("index_stats_scope") == "global"
       and psop.get("viewer", {}).get("mode") == "operator"
       and "operations" in psop
@@ -838,7 +838,7 @@ check("index_meta persists live doc high-water",
 # operator keys still unlock audit/privacy views and UI login coherence.
 op_only = TestClient(create_app(engine, agent, operator_keys={"op-only": "auditor"}))
 h_oo = op_only.get("/health").json()
-check("v2.8 operator-only health flags", h_oo.get("version") == "2.9.2"
+check("v2.8 operator-only health flags", h_oo.get("version") == "2.9.3"
       and h_oo.get("auth_required") is True and h_oo.get("role_auth") is False
       and h_oo.get("operator_auth") is True,
       json.dumps({"auth_required": h_oo.get("auth_required"),
@@ -898,7 +898,7 @@ kn_only = TestClient(create_app(engine, agent,
                                 knowledge_keys={"kn-only": "team_a"},
                                 allow_role_header=True))
 h_kn = kn_only.get("/health").json()
-check("v2.9.2 knowledge-only health flags", h_kn.get("version") == "2.9.2"
+check("v2.9.2 knowledge-only health flags", h_kn.get("version") == "2.9.3"
       and h_kn.get("auth_required") is True and h_kn.get("role_auth") is False
       and h_kn.get("operator_auth") is False and h_kn.get("knowledge_auth") is True
       and h_kn.get("knowledge_library", {}).get("role_header_allowed") is False,
@@ -952,6 +952,32 @@ check("v2.9.0 CSP + permissions headers",
       and "camera=()" in c.get("/health").headers.get("permissions-policy", ""),
       _csp_281[:60])
 
+class BadNumberLLM:
+    name = "bad-number-v293"
+
+    def chat(self, system, user, max_new_tokens=220):
+        return ("The patient has stage II breast carcinoma with hemoglobin A1c 9.9 "
+                "[doc_0022_1__0].")
+
+
+_old_llm = engine.llm
+engine.llm = BadNumberLLM()
+nr = c.post("/ask", headers=ha,
+            json={"role": "team_a",
+                  "question": "What is the hemoglobin A1c for patient p0022?"})
+engine.llm = _old_llm
+nf = nr.json()
+check("v2.9.3 ungrounded number withheld with deterministic fallback",
+      nr.status_code == 200 and nf.get("numeric_fallback") is True
+      and nf.get("generation_backend") == "deterministic_extractive"
+      and "9.9" not in nf.get("answer", "")
+      and "9.9" in (nf.get("guard", {}).get("unsupported_numbers") or [])
+      and bool(nf.get("citations")),
+      f"status={nr.status_code} fallback={nf.get('numeric_fallback')} "
+      f"bad={nf.get('guard', {}).get('unsupported_numbers')}")
+check("v2.9.3 UI numeric fallback badge",
+      "numeric fallback · unverified number withheld" in c.get("/").text)
+
 av_final = c.get("/audit/verify", headers=ho).json()
 check("v2.9.2 audit chain valid", av_final.get("ok") is True and av_final.get("violations") == [],
       f"n={av_final.get('n')} violations={av_final.get('violations')}")
@@ -959,5 +985,5 @@ check("v2.9.2 audit chain valid", av_final.get("ok") is True and av_final.get("v
 print("SUMMARY", sum(1 for _, ok, _ in checks if ok), "/", len(checks))
 if not all(ok for _, ok, _ in checks):
     raise SystemExit(1)
-print("SMOKE_V292_PASS")
+print("SMOKE_V293_PASS")
 print("WORK", WORK)

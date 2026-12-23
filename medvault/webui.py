@@ -2519,6 +2519,7 @@ function addAssistant(rec) {
   else badges += '<span class="badge green">answered</span>';
   if (rec.citations && rec.citations.length) badges += '<span class="badge">' + rec.citations.length + ' citation(s)</span>';
   if (rec.citation_fallback) badges += '<span class="badge amber">citation fallback · ' + esc(rec.citation_fallback) + '</span>';
+  if (rec.numeric_fallback) badges += '<span class="badge amber">numeric fallback · unverified number withheld</span>';
   const gd = rec.guard || {};
   if (gd.unsupported_numbers && gd.unsupported_numbers.length) badges += '<span class="badge amber">unverified numbers · ' + esc(gd.unsupported_numbers.join(', ')) + '</span>';
   const pc = rec.privacy_composition;

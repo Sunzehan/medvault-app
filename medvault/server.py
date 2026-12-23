@@ -40,7 +40,7 @@ from .fhir import build_fhir_bundle, build_note_from_fhir_bundle
 from .knowledge import knowledge_search
 from .webui import INDEX_HTML
 
-VERSION = "2.9.2"
+VERSION = "2.9.3"
 DEFAULT_MAX_BODY_BYTES = 1024 * 1024
 # The UI is a self-contained single page with inline CSS/JS, so 'unsafe-inline'
 # is required. The surrounding directives still block external scripts, XHR/
