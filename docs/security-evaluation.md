@@ -205,17 +205,20 @@ third-party system.
 ## 5. Unit tests and live smoke test
 
 **Current release (v2.9.5).** `pytest tests -q` → **154 passed** in <7 s, and the bundled real-index
-smoke `scripts/smoke_v295.py` → **184/184** (`SMOKE_V295_PASS`), both run in place on A100 on the
-v2.9.5 source tree (1,800-chunk index; `AssertionError`-free; the new adaptive-claim smoke check
-observes the out-of-vocabulary treatment assertion withheld and replaced by grounded fields).
-Clean-copy verification of the freshly rebuilt v2.9.5 archive is **pending**: A100 SSH became
-unreachable (`Connection timed out`) right after the in-place run, so `run_tests.sh`,
-`verify-index`, `run_knowledge_search.sh`, `run_tests.sh --live` and the clean-unzip smoke have
-not yet been re-run against this zip. The file count of the rebuilt archive is **81 files**.
-The last real Qwen2.5-3B live-service probe on the A100 service (v2.9.4, p0022): diagnosis and
-lesion-side/medication answers remained normal grounded answers with no false conflicts;
-"latest HbA1c" was restored from the structured chart field after the model answered "Not
-documented" (`structured_recovery: true`); no new live-model probe has been run for v2.9.5.
+smoke `scripts/smoke_v295.py` → **184/184** (`SMOKE_V295_PASS`), first run in place on the v2.9.5
+source tree on A100 and then repeated on a fresh clean unzip of the packaged
+`MedVault_submission_v2.9.5.zip`. Clean-copy verification (A100, 2026-12-24, 81 files, 0
+`__pycache__`): `run_tests.sh` → **154 passed**; `verify-index` → `ok=true, total_hits=0`
+(1800 chunks); shipped `experiments/medvault_audit_sample.jsonl` → `n=26, 0 violations`;
+`run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` → `LIVE_SMOKE_PASS`
+(real role/operator auth + local Qwen2.5-3B); bundled real-index smoke → **184/184**
+(`SMOKE_V295_PASS`). The service on port 8768 was restarted from v2.9.4 to v2.9.5
+(PID 2887786). A live Qwen2.5-3B probe on the v2.9.5 service (p0022) returned: grounded
+diagnosis `stage II breast carcinoma, left involvement`; lesion side `left` and medication
+`empagliflozin` with citations and no conflicts; "latest HbA1c" restored from the structured chart
+field to `hemoglobin A1c 1.3` after the model answered "Not documented"
+(`structured_recovery: true`); Chinese diagnosis question grounded with citation; the broad
+"Summarize p0022" answer was withheld by numeric grounding and replaced with grounded extracts.
 The detailed per-version log at the bottom of this section is historical traceability, not the
 current test count. It covers:
 

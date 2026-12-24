@@ -20,9 +20,14 @@ This file preserves the detailed release-by-release notes and verification log f
   against the chunks the answer cites.
 - **Tests and validation:** 4 new regressions (**154 passed**, A100 in place); `scripts/smoke_v294.py`
   renamed to `scripts/smoke_v295.py` with a real-index adaptive-claim check (**184/184** in place,
-  `SMOKE_V295_PASS`). Clean-copy verification of the rebuilt v2.9.5 zip is pending: A100 SSH
-  became unreachable immediately after the in-place run; service on port 8768 was not restarted
-  from v2.9.4 to v2.9.5 yet.
+  `SMOKE_V295_PASS`). Clean-copy verification of the packaged `MedVault_submission_v2.9.5.zip`
+  (A100, 2026-12-24, after the upload succeeded): **81 files, 0 `__pycache__`**; `run_tests.sh`
+  → **154 passed**; `verify-index` → `ok=true, total_hits=0` (1800 chunks); shipped audit sample
+  → `n=26, 0 violations`; `run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh
+  --live` → `LIVE_SMOKE_PASS`; `scripts/smoke_v295.py` → **184/184**, `SMOKE_V295_PASS`. The
+  service on port 8768 was restarted from v2.9.4 to v2.9.5 (PID 2887786) and passed a live
+  Qwen2.5-3B probe on p0022 (grounded diagnosis/side/medication, HbA1c restored from the
+  structured chart field, Chinese question answered, broad summary withheld by numeric grounding).
 
 ---
 

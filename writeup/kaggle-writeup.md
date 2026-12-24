@@ -478,7 +478,7 @@ Readings:
 | Selftest audit verification (26 records) | **0 violations, 26/26 records hash-chained** |
 | Unit tests (`pytest tests -q`, v2.9.5) | **154 passed** in <7 s (no GPU/model; adds evidence-adaptive out-of-vocabulary assertion, grounded paraphrase/abbreviation, negative/hedged/question skip and pipeline adaptive-fallback regressions on top of v2.9.4) |
 | Real-index smoke (`scripts/smoke_v295.py`, v2.9.5) | **184/184**, `SMOKE_V295_PASS`; adds a real-index check that an out-of-vocabulary treatment assertion with a valid citation is withheld as an `adaptive_claim` and replaced by grounded structured fields |
-| Clean-copy v2.9.5 verification (fresh unzip, A100) | **Pending at packaging time:** A100 SSH was unreachable after the in-place v2.9.5 tests; the rebuilt 81-file zip has not yet been re-verified from a clean unzip. In-place A100 checks on the v2.9.5 source tree: `pytest` **154 passed**, `scripts/smoke_v295.py` **184/184** |
+| Clean-copy v2.9.5 verification (fresh unzip of `MedVault_submission_v2.9.5.zip`, A100, 2026-12-24) | **81 files, 0 `__pycache__`**; `run_tests.sh` → **154 passed**; `verify-index` → `ok=true, total_hits=0` (1800 chunks); shipped audit chain (`experiments/medvault_audit_sample.jsonl`) → `n=26, 0 violations`; `run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` → `LIVE_SMOKE_PASS`; bundled real-index smoke → **184/184**, `SMOKE_V295_PASS` |
 | Generalization evaluation (saved v1.4 run, real index + local Llama-3-8B) | **19/19 PASS**: extraction regression over 300 patients × 6 fields (0 missing, 0 mismatch); 3 unseen-format notes ingested with 0 residual PII across 1804 chunks; summary/medications/timeline/mm-threshold cohort/RAG answer with `doc_ing_*` citations; out-of-scope refusal; LLM planner routing; 6/6 paraphrased cohort questions matched exactly |
 | Scale evaluation (saved v1.5 run, real 1800-chunk index + local Qwen3-32B) | **13/13 PASS**: exact gold patient set for 6 paraphrased cohort questions at 50-patient scope and 300-patient scope, every expanded candidate verified, 12/12 audit records hash-chained; 300-patient queries 6.0–9.9 s (median 8.3 s) on one RTX 6000D |
 | Yankee AI desktop integration (saved v1.0.2 run; not re-run on v2.9.5) | Collection import 1500 files / 1800 chunks; golden remap **300/300**; Developer Evaluation **Recall@10 0.987, NDCG@10 0.724, Hit@1 0.473, MRR@10 0.640**; Knowledge Library `/search` Sources card `5 chunks`; real Ollama `qwen2.5:3b` answer for p0022 with citation chips `[1]`–`[3]`; Team A refused / Team B allowed on `p0050` |
@@ -631,9 +631,9 @@ in `docs/yankee-integration.md`.
   allowed records). The desktop verification record (import toast, 300/300 remap, Developer
   Evaluation metrics, `/search` bare-array contract, role-scope refusal vs allowed, real Qwen answer
   and topology boundaries) is in `docs/yankee-integration.md`. v2.9.5 re-checks the `/search`
-  contract via `run_knowledge_search.sh` in place and the 184-check smoke in place (clean-copy
-  re-verification of the rebuilt zip is pending while A100 SSH is unreachable); no new desktop
-  capture was recorded for v2.9.5. `MedVault_Demo.mp4` in the submission archive is the legacy v1.7
+  contract via `run_knowledge_search.sh` (`KNOWLEDGE_SEARCH_PASS`) and the 184-check smoke on a
+  clean unzip of the packaged zip; no new desktop capture was recorded for v2.9.5.
+  `MedVault_Demo.mp4` in the submission archive is the legacy v1.7
   recording (9:13) and is pending replacement by the final v2.9.5 walkthrough; it is excluded from
   the clean public repo.
 * Inference is offline once models are cached (`HF_HUB_OFFLINE=1`); the local LLM loads lazily on

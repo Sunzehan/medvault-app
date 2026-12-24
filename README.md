@@ -123,9 +123,9 @@ The local UI defaults to a key-less demo mode **only when no key maps are config
 | `pytest tests -q` (A100, v2.9.5) | **154 passed** (no GPU or model; adds evidence-adaptive out-of-vocabulary assertion, grounded paraphrase/abbreviation, negative/hedged/question skip and pipeline adaptive-fallback regressions on top of v2.9.4) |
 | Real-index smoke `scripts/smoke_v295.py` | **184 / 184**, `SMOKE_V295_PASS` |
 | Index privacy scan | 1,800 chunks, **0 hits**, `ok=true` |
-| Audit chain (v2.9.4 clean-copy live smoke; v2.9.5 clean copy pending) | hash chain valid, **0 violations** |
+| Audit chain (v2.9.5 clean-copy live smoke) | hash chain valid, **0 violations**, 17 records |
 | Role/operator/knowledge auth | Operator-only and knowledge-only deployments return 403 for role endpoints; knowledge keys authorize only `/search`; role keys stay inside own scope |
-| Clean-copy verification (fresh unzip of `MedVault_submission_v2.9.5.zip`, A100) | **Pending at packaging time:** A100 SSH became unreachable (`Connection timed out`) after the in-place v2.9.5 pytest/smoke run, so the freshly rebuilt zip has not yet been re-verified from a clean unzip. In-place A100 checks on the same source tree passed: `pytest tests -q` **154 passed**, `smoke_v295.py` **184/184**; clean-unzip file count is **81 files** |
+| Clean-copy verification (fresh unzip of `MedVault_submission_v2.9.5.zip`, A100, 2026-12-24 after packaging) | **81 files, 0 `__pycache__`**; `run_tests.sh` → **154 passed**; `verify-index` → `ok=true, total_hits=0` (1800 chunks); shipped `experiments/medvault_audit_sample.jsonl` → `n=26, 0 violations`; `run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` → `LIVE_SMOKE_PASS` (real role/operator auth + local Qwen2.5-3B); real-index smoke → **184/184**, `SMOKE_V295_PASS` |
 | v2.9.5 additions | Evidence-adaptive sentence-level clinical assertion grounding outside curated vocabulary; abbreviation/stem/trigram matching; adaptive conflict `adaptive_claim`; grounded paraphrase acceptance and negative/hedged/question skip |
 | v2.9.4 additions | Clinical-assertion conflict guard (laterality/stage/date/drug/allergy/diagnosis-negation) over cited chunks; structured recovery for false “not documented”; cited-only numeric grounding; evidence prompt budget; explicit side-label extraction; assertion/structured-recovery UI badges |
 
