@@ -5,13 +5,14 @@ ask(role, question) ->
     -> output identifier screen -> citation check -> audit record.
 """
 import json
+import re
 import threading
 import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import guard, lexicon
+from . import extract, guard, lexicon
 from .consent import active_scope, ensure_patient_accessible, held_only_refusal
 
 SYSTEM_PROMPT = (
@@ -27,15 +28,165 @@ SYSTEM_PROMPT = (
 )
 
 
-def build_user_prompt(question, hits, registry=None):
+def build_user_prompt(question, hits, registry=None, max_evidence_chars=7000):
     # The question itself can contain a patient's full name, SSN, phone or
     # address typed by the user; scrub it before it reaches the local model.
     safe_question = guard.deidentify_question(question, registry)
     lines = ["Authorized records (direct identifiers removed):"]
+    used = 0
     for h in hits:
-        lines.append(f"[{h.chunk_id}] patient {h.patient_id}:\n{guard.deidentify(h.text)}\n")
+        header = f"[{h.chunk_id}] patient {h.patient_id}:\n"
+        body = guard.deidentify(h.text or "")
+        remaining = max_evidence_chars - used
+        # Always keep at least one evidence block when a chunk is huge; for
+        # later chunks stop once the prompt budget is exhausted so a small
+        # local model never silently truncates the system instructions.
+        if lines[1:] and remaining < len(header) + 80:
+            break
+        room = max(120, remaining - len(header))
+        if len(body) > room:
+            body = body[:room].rsplit(" ", 1)[0] + "…"
+        block = header + body + "\n"
+        lines.append(block)
+        used += len(block)
+        if used >= max_evidence_chars:
+            break
     lines.append(f"Question: {safe_question}")
     return "\n".join(lines)
+
+
+# Structured chart-field recovery.  When the model says "not documented" for a
+# direct field question but the authorized chart does contain that field, the
+# deterministic extractor restores the recorded value with its citation.
+_FIELD_LABELS_EN = {
+    "diagnosis": "Diagnosis", "size": "Lesion size", "side": "Side",
+    "drug": "Medication", "visit": "Visit date", "lab": "Lab",
+}
+_FIELD_LABELS_ZH = {
+    "diagnosis": "诊断", "size": "病灶大小", "side": "侧别",
+    "drug": "用药", "visit": "就诊日期", "lab": "化验",
+}
+_LAB_GROUP_PATTERNS = {
+    "creatinine": r"\bcreatinine\b|肌酐",
+    "glucose": r"\bglucose\b|血糖",
+    "potassium": r"\bpotassium\b|血钾",
+    "sodium": r"\bsodium\b|血钠",
+    "hemoglobin": r"\bhemoglobin\b(?!\s*a1c)|血红蛋白",
+    "platelets": r"\bplatelets?\b|血小板",
+    "wbc": r"\bwbc\b|白细胞",
+    "tsh": r"\btsh\b|促甲状腺激素",
+    "alt": r"\balt\b|谷丙转氨酶|丙氨酸氨基转移酶",
+    "ast": r"\bast\b|谷草转氨酶|天冬氨酸氨基转移酶",
+    "bilirubin": r"\bbilirubin\b|胆红素",
+    "albumin": r"\balbumin\b|白蛋白",
+    "egfr": r"\begfr\b|肾小球滤过率",
+    "troponin": r"\btroponin\b|肌钙蛋白",
+    "lactate": r"\blactate\b|乳酸",
+}
+_LAB_GROUP_VALUE = {
+    "a1c": r"a1c",
+    "creatinine": r"creatinine", "glucose": r"glucose",
+    "potassium": r"potassium", "sodium": r"sodium",
+    "hemoglobin": r"\bhemoglobin\b(?!\s*a1c)",
+    "platelets": r"platelet", "wbc": r"wbc", "tsh": r"tsh",
+    "alt": r"\balt\b", "ast": r"\bast\b", "bilirubin": r"bilirubin",
+    "albumin": r"albumin", "egfr": r"egfr", "troponin": r"troponin",
+    "lactate": r"lactate",
+}
+
+
+def question_fields(question):
+    """Fields explicitly asked by a direct chart question (en/zh)."""
+    q = (question or "").strip()
+    if not q:
+        return {}
+    ql = q.lower()
+    hay = ql + " " + lexicon.expanded_query(q).lower()
+    fields = {}
+    if re.search(r"\bdiagnos|\bimpression\b|\bcondition\b|"
+                 r"\bwhat\s+(?:disease|illness)\b|carcinoma|adenocarcinoma|"
+                 r"\bcancer\b|诊断", hay):
+        fields["diagnosis"] = None
+    if re.search(r"\b(?:lesion|tumou?r|mass|nodule)\s+size\b|\bsize\b|"
+                 r"\bhow\s+(?:big|large)\b|diameter|病灶大小|病变大小|"
+                 r"肿块大小|肿瘤大小|大小|直径", hay):
+        fields["size"] = None
+    if re.search(r"\b(?:which|what)\s+side\b|\blaterality\b|"
+                 r"\bleft\s+or\s+right\b|\bside\s+of\b|"
+                 r"\b(?:lesion|tumou?r|mass|nodule)\s+side\b|"
+                 r"\bside\s+of\s+(?:the\s+)?(?:lesion|tumou?r|mass|nodule)\b|"
+                 r"哪侧|哪一边|左侧还是右侧|侧别", hay):
+        fields["side"] = None
+    allergy = bool(re.search(r"\ballerg|过敏", hay))
+    if not allergy and re.search(
+            r"\bmedications?\b|\bmeds\b|\bdrugs?\b|\bprescription\b|"
+            r"\btreatment\s+plan\b|\btaking\b|用药|药物|处方|服用|治疗方案",
+            hay):
+        fields["drug"] = None
+    if re.search(r"\bvisit\s+date\b|\bdate\s+of\s+(?:last\s+)?visit\b|"
+                 r"\blatest\s+visit\b|\bappointment\b|就诊日期|随访日期|"
+                 r"就诊时间|什么时候就诊", hay):
+        fields["visit"] = None
+    lab_groups = []
+    if re.search(r"\ba1c\b|hba1c|hemoglobin\s*a1c|糖化血红蛋白|糖化", hay):
+        lab_groups.append("a1c")
+    for g, pat in _LAB_GROUP_PATTERNS.items():
+        if g == "hemoglobin" and "a1c" in lab_groups:
+            continue
+        if re.search(pat, hay):
+            lab_groups.append(g)
+    if lab_groups:
+        fields["lab"] = {"groups": lab_groups}
+    elif re.search(r"\blabs?\b|\blaboratory\b|化验|实验室检查|检验结果|检查结果", hay):
+        fields["lab"] = {"groups": None}
+    return fields
+
+
+def _lab_value_matches(value, groups):
+    v = (value or "").lower()
+    for g in groups:
+        pat = _LAB_GROUP_VALUE.get(g)
+        if pat and re.search(pat, v, re.I):
+            return True
+    return False
+
+
+def structured_answer(question, hits, patient_id):
+    """Deterministic field answer from authorized hits, or None.
+
+    Returns ``(text, citations)``.  Only fields explicitly asked in the
+    question are included; every line cites the chunk that states the value.
+    """
+    if not patient_id:
+        return None
+    spec = question_fields(question)
+    if not spec:
+        return None
+    facts = extract.all_facts_for_patient(hits, patient_id)
+    if not facts:
+        return None
+    labels = _FIELD_LABELS_ZH if lexicon.has_cjk(question) else _FIELD_LABELS_EN
+    lines, cites = [], []
+    for field in extract.FIELD_ORDER:
+        if field not in spec:
+            continue
+        entries = list(facts.get(field) or [])
+        if field == "lab":
+            groups = (spec.get("lab") or {}).get("groups")
+            if groups:
+                entries = [e for e in entries
+                           if _lab_value_matches(e.get("value"), groups)]
+        for entry in entries[:4]:
+            value = " ".join(str(entry.get("value") or "").split())
+            cid = entry.get("chunk_id")
+            if not value or not cid:
+                continue
+            lines.append(f"- {labels[field]}: {value} [{cid}]")
+            if cid not in cites:
+                cites.append(cid)
+    if not lines:
+        return None
+    return "\n".join(lines), cites
 
 
 class MedVaultEngine:
@@ -179,18 +330,22 @@ class MedVaultEngine:
                           guard={"answer_findings": findings})
             return finish()
 
-        # 6) citation + numeric grounding enforcement.  Never surface an
-        # answer with no valid citation, an unknown citation id, or a number
-        # absent from the authorized records: fall back to deterministic cited
-        # extracts from the same authorized hits.
+        # 6) citation, numeric, and clinical assertion grounding enforcement.
+        # Never surface an answer with no valid citation, an unknown citation
+        # id, a number absent from the cited records, or a laterality, stage,
+        # medication, allergy, negation or diagnosis claim contradicted by (or
+        # absent from) the cited records.  Fall back to deterministic grounded
+        # facts/extracts from the same authorized hits.
+        patient_id = (pre["restrict"][0]
+                      if len(pre["restrict"] or []) == 1 else None)
         cited, unknown = guard.parse_citations(ans, hits)
         if not cited or unknown:
             fallback_reason = "unknown_citation" if unknown else "missing_citation"
-            fallback = self._extractive_answer(
-                hits,
+            fallback, fb_cited = self._grounded_fallback(
+                question, hits, patient_id,
                 note=("Model answer was withheld because it lacked a valid citation; "
                       "showing grounded extracts from authorized records:"))
-            fb_cited, _fb_unknown = guard.parse_citations(fallback, hits)
+            fb_hits = [h for h in hits if h.chunk_id in set(fb_cited)] or hits
             record.update(
                 answer=fallback, citations=fb_cited,
                 generation_backend="deterministic_extractive",
@@ -198,29 +353,76 @@ class MedVaultEngine:
                 guard={"unknown_citations": unknown,
                        "missing_citations": not bool(cited),
                        "citation_fallback": fallback_reason,
-                       "unsupported_numbers": guard.unsupported_numbers(fallback, hits)})
+                       "unsupported_numbers": guard.unsupported_numbers(fallback, fb_hits),
+                       "clinical_conflicts": []})
             return finish()
-        unsupported = guard.unsupported_numbers(ans, hits)
+        cited_hits = [h for h in hits if h.chunk_id in set(cited)]
+        unsupported = guard.unsupported_numbers(ans, cited_hits)
         if unsupported:
-            fallback = self._extractive_answer(
-                hits,
+            fallback, fb_cited = self._grounded_fallback(
+                question, hits, patient_id,
                 note=("Model answer was withheld because it contained numbers not "
-                      "found in the authorized records; showing grounded extracts "
+                      "found in the cited records; showing grounded extracts "
                       "from authorized records:"))
-            fb_cited, _fb_unknown = guard.parse_citations(fallback, hits)
+            fb_hits = [h for h in hits if h.chunk_id in set(fb_cited)] or hits
             record.update(
                 answer=fallback, citations=fb_cited,
                 generation_backend="deterministic_extractive",
                 numeric_fallback=True,
-                guard={"unknown_citations": unknown,
+                guard={"unknown_citations": [],
                        "missing_citations": False,
                        "numeric_fallback": True,
-                       "unsupported_numbers": unsupported})
+                       "unsupported_numbers": unsupported,
+                       "clinical_conflicts": []})
             return finish()
+        conflicts = guard.clinical_conflicts(ans, cited_hits)
+        if conflicts:
+            fallback, fb_cited = self._grounded_fallback(
+                question, hits, patient_id,
+                note=("Model answer was withheld because it contradicted or was not "
+                      "supported by the cited records; showing grounded extracts "
+                      "from authorized records:"))
+            fb_hits = [h for h in hits if h.chunk_id in set(fb_cited)] or hits
+            record.update(
+                answer=fallback, citations=fb_cited,
+                generation_backend="deterministic_extractive",
+                assertion_fallback=True,
+                guard={"unknown_citations": [],
+                       "missing_citations": False,
+                       "numeric_fallback": False,
+                       "unsupported_numbers": guard.unsupported_numbers(fallback, fb_hits),
+                       "assertion_fallback": True,
+                       "clinical_conflicts": conflicts})
+            return finish()
+        if guard.is_negative_finding(ans):
+            recovered = structured_answer(question, hits, patient_id)
+            if recovered:
+                text, rcites = recovered
+                record.update(
+                    answer=text, citations=rcites,
+                    generation_backend="deterministic_extractive",
+                    structured_recovery=True,
+                    guard={"unknown_citations": [],
+                           "missing_citations": False,
+                           "unsupported_numbers": guard.unsupported_numbers(text, hits),
+                           "structured_recovery": "model_reported_absent_but_record_has_field",
+                           "clinical_conflicts": []})
+                return finish()
         record.update(answer=ans, citations=cited,
                       guard={"unknown_citations": unknown,
-                             "unsupported_numbers": unsupported})
+                             "unsupported_numbers": unsupported,
+                             "clinical_conflicts": []})
         return finish()
+
+    def _grounded_fallback(self, question, hits, patient_id, note):
+        """Structured field facts when available, else cited chunk extracts."""
+        recovered = structured_answer(question, hits, patient_id)
+        if recovered:
+            text, cites = recovered
+            return note + "\n" + text, cites
+        fallback = self._extractive_answer(hits, note=note)
+        cites, _unknown = guard.parse_citations(fallback, hits)
+        return fallback, cites
 
     @staticmethod
     def _extractive_answer(hits, max_hits=3, max_chars=320, note=None):

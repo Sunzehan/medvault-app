@@ -220,11 +220,23 @@ _SIDE_CN_RXS = (
 )
 
 
+_SIDE_LABEL_RXS = (
+    re.compile(r"(?im)^\s*(?:side|laterality)\s*[:：]\s*"
+               r"(left|right|bilateral)\b"),
+    re.compile(r"(?m)^\s*(?:侧别|部位侧别|侧)\s*[:：]\s*"
+               r"(左侧|右侧|双侧|左|右|双)"),
+)
+
+
 def _extract_sides(body):
     vals = []
     for rx in _SIDE_RXS:
         for m in rx.finditer(body):
             vals.append(m.group(1).lower())
+    for rx in _SIDE_LABEL_RXS:
+        for m in rx.finditer(body):
+            raw = m.group(1).lower()
+            vals.append(_SIDE_CN_MAP.get(raw, raw))
     for rx in _SIDE_CN_RXS:
         for m in rx.finditer(body):
             side = _SIDE_CN_MAP.get(m.group(1))

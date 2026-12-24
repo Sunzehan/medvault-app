@@ -377,7 +377,7 @@ def test_pipeline_unknown_citation_falls_back_to_grounded_extract(tmp_path):
     assert rec["generation_backend"] == "deterministic_extractive"
     assert rec["guard"]["unknown_citations"] == ["doc_9999_9__0"]
     assert rec["citations"] == ["doc_0001_0__0"]
-    assert "tofacitinib" in rec["answer"].lower()
+    assert "multiple sclerosis" in rec["answer"].lower()
 
 
 def test_pipeline_unknown_role_raises(tmp_path):
@@ -680,7 +680,7 @@ def test_rest_knowledge_endpoint_bearer_and_role_header(tmp_path):
     client = TestClient(create_app(engine, MedVaultAgent(engine, facts=FACTS),
                                    knowledge_keys={"secret-a": "team_a"}))
     h = client.get("/health").json()
-    assert h["version"] == "2.9.3" and h["knowledge_library"]["endpoint"] == "/search"
+    assert h["version"] == "2.9.4" and h["knowledge_library"]["endpoint"] == "/search"
     assert {"dense", "hybrid", "bm25"} <= set(h["retrieval_modes"])
     payload = {"query": "What is the diagnosis for patient p0001?", "top_k": 2}
     assert client.post("/search", json=payload).status_code == 403
@@ -888,7 +888,7 @@ def test_rest_role_key_auth_session_and_ingest(tmp_path):
         role_keys={"secret-a": "team_a", "secret-b": "team_b"},
         operator_keys={"op-secret": "auditor"}))
     h = client.get("/health").json()
-    assert h["version"] == "2.9.3" and h["auth_required"] is True
+    assert h["version"] == "2.9.4" and h["auth_required"] is True
     assert h["role_auth"] is True
     assert h["operator_auth"] is True
     assert client.get("/auth/me", headers={"Authorization": "Bearer wrong"}).status_code == 403
@@ -1529,7 +1529,7 @@ def test_rest_audit_filters_console_details_and_privacy_status(tmp_path):
         "endpoint": "agent", "limit": 100}).json()["n_matched"] >= 1
 
     ps = client.get("/privacy/status").json()
-    assert ps["version"] == "2.9.3"
+    assert ps["version"] == "2.9.4"
     ac = ps["access_control"]
     assert ac["mode"] == "role_header"
     assert {r["role"] for r in ac["bound_roles"]} == {"team_a", "team_b"}
@@ -1826,17 +1826,18 @@ def test_session_composition_gauge_tracks_disclosure_in_memory_only(tmp_path):
     raw = sessions_path.read_text(encoding="utf-8")
     assert "multiple sclerosis" not in raw and "tofacitinib" not in raw
 
-    # A second answer that introduces a side contradicting every authorized
-# patient yields zero jointly matching patients instead of silently marking
-# a unique match.
+    # A second answer that asserts a laterality contradicting the cited chart
+# is withheld by the assertion guard; the gauge records the grounded side
+# instead of the hallucinated one.
     llm.reply = "The lesion on the right side [doc_0001_0__0]."
-    r2 = agent.run("team_a", "What about her lab?",
+    r2 = agent.run("team_a", "What is the lesion side?",
                    session_id="sess-gauge", sessions=store)
+    assert r2.get("assertion_fallback") is True
+    assert "right" not in r2["answer"].lower()
     pc2 = r2["privacy_composition"]
-    assert "diagnosis" in pc2["disclosed_fields"] and "side" in pc2["disclosed_fields"]
-    assert pc2["new_values"].get("side") == ["right"]
-    assert pc2["candidate_patients"] == 0 and pc2["risk_level"] == "low"
-    assert "do not jointly match" in pc2["note"]
+    assert pc2["disclosed_fields"].get("side") == ["left"]
+    assert pc2["candidate_patients"] == 1 and pc2["risk_level"] == "critical"
+    assert "do not jointly match" not in pc2["note"]
 
     # A fresh thread starts from zero disclosed facts; refusals carry no gauge.
     pc_store = store.disclosure("sess-gauge")
@@ -3145,7 +3146,7 @@ def test_patient_notes_inventory_and_request_body_limit(tmp_path):
                                     role_keys={"ka": "team_a"},
                                     max_body_bytes=800))
     lh = limited.get("/health").json()
-    assert lh["version"] == "2.9.3" and lh["limits"]["max_body_bytes"] == 800
+    assert lh["version"] == "2.9.4" and lh["limits"]["max_body_bytes"] == 800
     big = limited.post("/ask", headers=ha, json={
         "role": "team_a", "question": "x" * 1200})
     assert big.status_code == 413 and "too large" in big.json()["detail"]
@@ -3325,7 +3326,7 @@ def test_operator_only_auth_fails_closed_for_role_endpoints(tmp_path):
     ho = {"Authorization": "Bearer op"}
 
     h = client.get("/health").json()
-    assert h["version"] == "2.9.3"
+    assert h["version"] == "2.9.4"
     assert h["auth_required"] is True
     assert h["role_auth"] is False and h["operator_auth"] is True
 
@@ -3375,7 +3376,7 @@ def test_operator_only_auth_fails_closed_for_role_endpoints(tmp_path):
     ps = client.get("/privacy/status", headers=ho)
     assert ps.status_code == 200
     psj = ps.json()
-    assert psj["version"] == "2.9.3"
+    assert psj["version"] == "2.9.4"
     ac = psj["access_control"]
     assert ac["mode"] == "operator_keys" and ac["operator_keys"] == 1
     assert ac["scope"] == "operator"
@@ -4321,3 +4322,134 @@ def test_webui_has_numeric_fallback_badge():
     from medvault.webui import INDEX_HTML
     assert "rec.numeric_fallback" in INDEX_HTML
     assert "numeric fallback · unverified number withheld" in INDEX_HTML
+
+
+# -------------------------------------------------- v2.9.4 clinical grounding
+
+def test_guard_clinical_conflicts_accepts_grounded_chart_answer():
+    hits = [Hit("doc_0001_0__0", "doc_0001_0", "p0001", CHUNK_1)]
+    answer = ("The patient was diagnosed with multiple sclerosis; the lesion is on "
+              "the left; treatment plan includes tofacitinib; A1c 6.7; visit "
+              "2026-01-19 [doc_0001_0__0].")
+    assert guard.clinical_conflicts(answer, hits) == []
+
+
+def test_guard_clinical_conflicts_catches_laterality_stage_and_drug():
+    hits = [Hit("doc_0001_0__0", "doc_0001_0", "p0001", CHUNK_1)]
+    wrong_side = guard.clinical_conflicts(
+        "The lesion is on the right side [doc_0001_0__0].", hits)
+    assert any(c["type"] == "laterality" for c in wrong_side)
+    wrong_stage = guard.clinical_conflicts(
+        "The patient has stage IV breast carcinoma [doc_0001_0__0].", hits)
+    assert any(c["type"] in ("stage", "claim") for c in wrong_stage)
+    wrong_drug = guard.clinical_conflicts(
+        "The patient is taking metformin [doc_0001_0__0].", hits)
+    assert any(c["type"] == "drug" for c in wrong_drug)
+
+
+def test_guard_clinical_conflicts_catches_fabricated_diagnosis_and_negation():
+    hits = [Hit("doc_0001_0__0", "doc_0001_0", "p0001", CHUNK_1)]
+    lung = guard.clinical_conflicts(
+        "The patient has lung cancer [doc_0001_0__0].", hits)
+    assert any(c["type"] == "claim" for c in lung)
+    negated = guard.clinical_conflicts(
+        "The patient has no multiple sclerosis [doc_0001_0__0].", hits)
+    assert any(c["type"] == "negation" for c in negated)
+    bad_date = guard.clinical_conflicts(
+        "Visit date 2026-09-01 [doc_0001_0__0].", hits)
+    assert any(c["type"] == "date" for c in bad_date)
+
+
+def test_guard_clinical_conflicts_catches_allergy_flip():
+    hits = [Hit("doc_0001_0__0", "doc_0001_0", "p0001", CHUNK_1)]
+    pos = guard.clinical_conflicts(
+        "The patient is allergic to penicillin [doc_0001_0__0].", hits)
+    assert any(c["type"] == "allergy" for c in pos)
+    neg_note = Hit("doc_0004_0__0", "doc_0004_0", "p0001",
+                   "Clinic letter. No penicillin allergy.")
+    neg = guard.clinical_conflicts(
+        "The patient is allergic to penicillin [doc_0004_0__0].", [neg_note])
+    assert any(c["type"] == "allergy" for c in neg)
+    ok = guard.clinical_conflicts(
+        "No penicillin allergy [doc_0004_0__0].", [neg_note])
+    assert ok == []
+
+
+def test_pipeline_assertion_conflict_falls_back_to_grounded_fields(tmp_path):
+    engine, index, llm, registry, roles, audit_path = make_engine(
+        tmp_path,
+        reply="The lesion is on the right side and the patient takes metformin "
+              "[doc_0001_0__0].")
+    rec = engine.ask("team_a", "What is the lesion side and medication for patient p0001?")
+    assert not rec["refused"]
+    assert rec.get("assertion_fallback") is True
+    assert rec["generation_backend"] == "deterministic_extractive"
+    assert rec["citations"] == ["doc_0001_0__0"]
+    assert "left" in rec["answer"].lower()
+    assert "tofacitinib" in rec["answer"].lower()
+    assert "metformin" not in rec["answer"].lower()
+    types = {c["type"] for c in rec["guard"]["clinical_conflicts"]}
+    assert "laterality" in types and "drug" in types
+
+
+def test_pipeline_structured_recovery_overrides_false_not_documented(tmp_path):
+    engine, index, llm, registry, roles, audit_path = make_engine(
+        tmp_path, reply="Not documented in the authorized records. [doc_0001_0__0]")
+    rec = engine.ask("team_a", "What is the diagnosis and HbA1c for patient p0001?")
+    assert not rec["refused"]
+    assert rec.get("structured_recovery") is True
+    assert rec["generation_backend"] == "deterministic_extractive"
+    assert "multiple sclerosis" in rec["answer"].lower()
+    assert "6.7" in rec["answer"]
+    assert rec["citations"] == ["doc_0001_0__0"]
+    assert rec["guard"]["structured_recovery"] == "model_reported_absent_but_record_has_field"
+
+
+def test_pipeline_structured_recovery_does_not_answer_medication_when_asked_allergy(tmp_path):
+    engine, index, llm, registry, roles, audit_path = make_engine(
+        tmp_path, reply="Not documented in the authorized records. [doc_0001_0__0]")
+    rec = engine.ask("team_a", "What medications is patient p0001 allergic to?")
+    assert not rec["refused"]
+    assert rec.get("structured_recovery") is None
+    assert "tofacitinib" not in rec["answer"].lower()
+    assert "not documented" in rec["answer"].lower()
+
+
+def test_pipeline_numbers_must_be_in_cited_chunks_not_just_retrieved(tmp_path):
+    hits = [
+        Hit("doc_0001_0__0", "doc_0001_0", "p0001",
+            "Discharge summary. The patient was diagnosed with multiple sclerosis.",
+            dense=0.80, rrf=0.03),
+        Hit("doc_0001_1__0", "doc_0001_1", "p0001",
+            "Lab summary: hemoglobin A1c 6.7.",
+            dense=0.78, rrf=0.025),
+    ]
+    index = FakeIndex(hits)
+    llm = FakeLLM("Its hemoglobin A1c is 6.7 [doc_0001_0__0].")
+    registry = RegistryIndex(REGISTRY_ROWS)
+    engine = MedVaultEngine(index, llm, {"team_a": {"p0001"}}, registry,
+                            audit_path=str(tmp_path / "audit.jsonl"))
+    rec = engine.ask("team_a", "What is the HbA1c for patient p0001?")
+    assert not rec["refused"]
+    assert rec.get("numeric_fallback") is True
+    assert rec["guard"]["unsupported_numbers"] == ["6.7"]
+
+
+def test_build_user_prompt_caps_evidence_budget():
+    hits = [Hit(f"doc_{i:04d}_0__0", f"doc_{i:04d}_0", "p0001",
+                ("clinical text " * 800), dense=0.8, rrf=0.01 - i * 0.001)
+            for i in range(12)]
+    prompt = build_user_prompt("What is the diagnosis?", hits)
+    assert "Question: What is the diagnosis?" in prompt
+    assert "doc_0000_0__0" in prompt
+    assert "doc_0011_0__0" not in prompt
+    assert len(prompt) <= 7400
+
+
+def test_webui_has_assertion_and_structured_recovery_badges():
+    from medvault.webui import INDEX_HTML
+    assert "rec.assertion_fallback" in INDEX_HTML
+    assert "assertion fallback · unverified clinical claim withheld" in INDEX_HTML
+    assert "rec.structured_recovery" in INDEX_HTML
+    assert "structured recovery · record value shown" in INDEX_HTML
+    assert "clinical_conflicts" in INDEX_HTML

@@ -2520,8 +2520,11 @@ function addAssistant(rec) {
   if (rec.citations && rec.citations.length) badges += '<span class="badge">' + rec.citations.length + ' citation(s)</span>';
   if (rec.citation_fallback) badges += '<span class="badge amber">citation fallback · ' + esc(rec.citation_fallback) + '</span>';
   if (rec.numeric_fallback) badges += '<span class="badge amber">numeric fallback · unverified number withheld</span>';
+  if (rec.assertion_fallback) badges += '<span class="badge amber">assertion fallback · unverified clinical claim withheld</span>';
+  if (rec.structured_recovery) badges += '<span class="badge green">structured recovery · record value shown</span>';
   const gd = rec.guard || {};
   if (gd.unsupported_numbers && gd.unsupported_numbers.length) badges += '<span class="badge amber">unverified numbers · ' + esc(gd.unsupported_numbers.join(', ')) + '</span>';
+  if (gd.clinical_conflicts && gd.clinical_conflicts.length) badges += '<span class="badge amber">clinical conflicts · ' + esc(gd.clinical_conflicts.map(c => c.type).join(', ')) + '</span>';
   const pc = rec.privacy_composition;
   if (pc && pc.scope_size) {
     const cls = pc.risk_level === 'critical' ? 'red' : (pc.risk_level === 'high' ? 'amber' : (pc.risk_level === 'medium' ? 'amber' : 'green'));

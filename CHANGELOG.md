@@ -4,7 +4,39 @@ This file preserves the detailed release-by-release notes and verification log f
 
 ---
 
-# v2.9.3 (current)
+# v2.9.4 (current)
+
+- **Clinical-assertion grounding over cited chunks.** New `guard.clinical_conflicts(answer, hits)`
+  checks a generated answer's laterality (left/right/bilateral), cancer/TNM stage, ISO date,
+  active drug mentions, allergy assertions, and diagnosis/negation claims against the chunks the
+  answer actually cites. A contradiction (for example saying the lesion is on the right when the
+  cited record says left, or naming a drug that is absent/non-active in the cited record) is
+  withheld in `MedVaultEngine.ask`; the response falls back to deterministic grounded fields and
+  records `assertion_fallback: true` plus JSON `guard.clinical_conflicts`. The Chat UI adds an
+  amber "assertion fallback · unverified clinical claim withheld" badge.
+- **Structured recovery for false "not documented" answers.** `pipeline.question_fields()` detects
+  diagnosis/size/side/drug/visit/lab questions (allergy questions skip drug) and
+  `structured_answer()` answers only those requested fields from the authorized patient chart.
+  When the model reports a negative finding but the requested structured field exists, `ask()`
+  replaces the answer with structured cited facts and records `structured_recovery: true`
+  (`guard.structured_recovery = "model_reported_absent_but_record_has_field"`), shown as a green
+  "structured recovery · record value shown" badge.
+- **Cited-only numeric grounding.** Unsupported-number checks now inspect only the chunks the
+  answer cites, not every retrieved hit, closing the path where an answer cited one chunk while
+  borrowing a number from another authorized-but-uncited chunk.
+- **Prompt budget and explicit side labels.** `build_user_prompt(..., max_evidence_chars=7000)`
+  caps evidence text for small local models; runtime extraction adds `Side: left/right/bilateral`
+  and `侧别：左/右/双` label patterns.
+- **Tests and validation:** 10 new regressions (**150 passed**, A100); `scripts/smoke_v294.py`
+  adds real-index checks for a wrong-laterality/wrong-drug stub answer being withheld and a
+  false-negative HbA1c answer being restored from structured fields (**183/183**,
+  `SMOKE_V294_PASS`). Real Qwen2.5-3B live-service probe on p0022 confirmed diagnosis and
+  lesion-side/medication answers remain guarded without false positives, and "latest HbA1c"
+  now returns `- Lab: hemoglobin A1c 1.3 [doc_0022_1__0]` via structured recovery.
+
+---
+
+# v2.9.3
 
 - **Numeric grounding is now blocking, not diagnostic.** If the LLM answer contains
   any number not present in the authorized record chunks (even with valid citations),

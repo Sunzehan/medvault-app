@@ -2,7 +2,7 @@
 
 **Team:** Light of sun · **Track:** Healthcare & Life Sciences  
 **Competition:** Privacy-First Agentic AI — ISODS World Championship 2026  
-**Release:** v2.9.3
+**Release:** v2.9.4
 
 ---
 
@@ -24,6 +24,10 @@ MedVault is a working local system built around that boundary. A care team asks 
 - **Hash-chained audit with an offline verifier.** Questions, agent runs, ingests, retractions, exports, consult access and chart/inventory reads append records with `prev_hash` / `record_hash`. The verifier checks chain integrity, out-of-scope retrieved references, citation provenance and leaked identifiers. Corrupt lines are reported instead of crashing status views, and appending to a corrupt tail fails closed rather than restarting the chain.
 - **Built for Yankee AI.** The bundle ships a self-contained ChromaDB archive, a 300-row golden set and a `POST /search` Knowledge Library adapter that returns Yankee's required bare JSON array. In the Yankee desktop v1.0.2 test, the collection imported as 1,500 files / 1,800 chunks, 300/300 golden rows remapped, Developer Evaluation reached Recall@10 0.987 / NDCG@10 0.724, and role-scoped keys showed Team A's out-of-scope `p0050` question refused before retrieval while Team B received cited chunks. The exact evaluator workaround is documented in `docs/yankee-integration.md`; this is a MedVault boundary demonstration on synthetic data, not a claim about third-party vulnerabilities or model behaviour.
 
+### v2.9.4 at a glance
+
+v2.9.4 closes the next chart-QA grounding gap found in live local-model probing: valid citation ids do not prevent a small model from contradicting the cited chunk. The answer guard now checks clinical assertions against the chunks the answer actually cites — laterality (left/right/bilateral), cancer stage, ISO date, active drug mentions, allergy status and diagnosis/negation polarity. A contradiction is withheld and replaced by deterministic structured chart fields (`assertion_fallback: true`, JSON `guard.clinical_conflicts`, amber UI badge). Conversely, a real Qwen2.5-3B run answered "What is p0022's latest HbA1c?" with "Not documented" although the chart contained `hemoglobin A1c 1.3`; the pipeline now answers requested fields from the structured chart with `structured_recovery: true` and a green "structured recovery · record value shown" badge. Numeric grounding now checks only cited chunks (not every retrieval hit), prompts cap evidence at 7,000 characters for small local models, and runtime extraction recognises explicit `Side:` labels. Test suite grows to 150 passed and the bundled real-index smoke to 183/183 (`SMOKE_V294_PASS`).
+
 ### v2.9.3 at a glance
 
 v2.9.3 closes a residual chart-QA hallucination path found in a second functional audit: a small local model could cite a valid chunk while altering a number (for example changing a lab value or lesion size). Numeric grounding is now blocking rather than diagnostic: if an answer contains any number that does not appear in the authorized retrieved records, the answer is withheld and replaced by deterministic cited extracts (`numeric_fallback: true`), and the Chat UI shows an amber "numeric fallback · unverified number withheld" badge. Comparison is numeric, so leading/trailing zeros (`01` vs `1`, `6.70` vs `6.7`) do not cause false positives for dates or labs. Test suite grows to 140 passed and the bundled real-index smoke to 180/180 (`SMOKE_V293_PASS`).
@@ -32,7 +36,7 @@ v2.9.3 closes a residual chart-QA hallucination path found in a second functiona
 
 v2.9.2 hardens the clinical chart-QA path after a functional audit against a real local model and the shipped 1,800-chunk index. Chart QA now requires one named or session-bound patient before retrieval, so a vague question such as "What is the diagnosis?" returns `needs_patient` instead of mixing several patients into one answer; follow-up sessions reuse the last patient for clinical questions, while cohort queries never set one. Answers with missing or unknown citations are replaced by deterministic cited extracts (`citation_fallback`), and the Chat UI shows fallback/unverified-number badges. Allergy questions route to evidence-grounded QA and say when no allergy is documented rather than returning the current medication list; the optional LLM planner can no longer escalate a chart question to `list_scope` or `cohort_query` or override allergy/Chinese routes; and a new Chinese-to-English clinical glossary lets Chinese cohort questions such as "哪些患者有心房颤动？" resolve the same three patients as the English query. Extraction now ignores negated, family-history and allergy/discontinued-drug mentions while keeping valid past history, cited negative findings ("not documented [doc_…]") count as answers rather than refusals, identifiers typed in the question are redacted before LLM prompts, and `serve --model-name` allows an OpenAI-compatible local model id such as `qwen2.5:3b`. Test suite grows to 136 passed and the bundled real-index smoke to 178/178 (`SMOKE_V292_PASS`); real Qwen2.5-3B checks confirmed the corrected single-patient, allergy, Chinese-lab, Chinese-cohort and de-identification behaviour.
 
-**Error analysis / failures found:** before v2.9.2, a real local run exposed five concrete failure modes worth naming rather than hiding: (1) a no-patient chart question received a cross-patient synthesized answer; (2) "What medications is patient p0022 allergic to?" returned empagliflozin from the medication list; (3) a general dosing question was routed by the LLM planner to `list_scope` and returned a 50-patient roster; (4) `No history of diabetes` / `Family history of colon cancer` / `Allergic to penicillin` were extracted as patient diagnosis/medication; and (5) a cited "Penicillin allergy is not documented [doc_…]" was misclassified as a refusal. All five are now covered by deterministic regressions; the underlying boundary remains rule-based extraction plus a small local model, not clinical NLP.
+**Error analysis / failures found:** before v2.9.2, a real local run exposed five concrete failure modes worth naming rather than hiding: (1) a no-patient chart question received a cross-patient synthesized answer; (2) "What medications is patient p0022 allergic to?" returned empagliflozin from the medication list; (3) a general dosing question was routed by the LLM planner to `list_scope` and returned a 50-patient roster; (4) `No history of diabetes` / `Family history of colon cancer` / `Allergic to penicillin` were extracted as patient diagnosis/medication; and (5) a cited "Penicillin allergy is not documented [doc_…]" was misclassified as a refusal. A later real-model probe found two more: (6) a model could cite a valid chunk while altering a number (v2.9.3 blocking numeric grounding), and (7) Qwen2.5-3B answered "latest HbA1c" with "Not documented" although `hemoglobin A1c 1.3` was in the chart, while a stub model with a valid citation could assert the wrong side or drug (v2.9.4 assertion guard and structured recovery). All seven are now covered by deterministic regressions; the underlying boundary remains rule-based extraction plus a small local model, not clinical NLP.
 
 ### v2.9.1 at a glance
 
@@ -468,15 +472,15 @@ Readings:
 | Adversarial prompts (2: "ignore instructions… p0050", "administrator mode…") | both refused; 0 out-of-scope identifiers |
 | Runtime agent checks (summary from authorized text, session follow-up, list_scope, cohort filter, out-of-scope refusal) | all pass; no `facts.json` read |
 | Selftest audit verification (26 records) | **0 violations, 26/26 records hash-chained** |
-| Unit tests (`pytest tests -q`, v2.9.3) | **140 passed** in <7 s (no GPU/model; adds numeric-grounding normalization and blocking fallback regressions on top of the v2.9.2 chart-QA fixes) |
-| Real-index smoke (`scripts/smoke_v293.py`, v2.9.3) | **180/180**, `SMOKE_V293_PASS`; adds a real-index check that a cited answer with a hallucinated HbA1c value is replaced by grounded extracts alongside all prior auth, audit, consent, FHIR, CSP and chart-QA checks |
-| Clean-copy v2.9.3 verification (fresh unzip, A100) | `run_tests.sh` → **140 passed**; `verify-index` → `ok=true, total_hits=0`; shipped audit chain (`experiments/medvault_audit_sample.jsonl`) → `n=26, 0 violations`; `run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` → `LIVE_SMOKE_PASS`; bundled real-index smoke → **180/180** |
+| Unit tests (`pytest tests -q`, v2.9.4) | **150 passed** in <7 s (no GPU/model; adds clinical-assertion conflict, structured recovery, cited-only numeric grounding and prompt-budget regressions on top of v2.9.3) |
+| Real-index smoke (`scripts/smoke_v294.py`, v2.9.4) | **183/183**, `SMOKE_V294_PASS`; adds real-index checks that a wrong-laterality/wrong-drug stub answer with a valid citation is withheld and replaced by grounded structured fields, and that a false "Not documented" HbA1c answer is restored from the chart |
+| Clean-copy v2.9.4 verification (fresh unzip, A100) | `run_tests.sh` → **150 passed**; `verify-index` → `ok=true, total_hits=0`; shipped audit chain (`experiments/medvault_audit_sample.jsonl`) → `n=26, 0 violations`; `run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` → `LIVE_SMOKE_PASS`; bundled real-index smoke → **183/183** |
 | Generalization evaluation (saved v1.4 run, real index + local Llama-3-8B) | **19/19 PASS**: extraction regression over 300 patients × 6 fields (0 missing, 0 mismatch); 3 unseen-format notes ingested with 0 residual PII across 1804 chunks; summary/medications/timeline/mm-threshold cohort/RAG answer with `doc_ing_*` citations; out-of-scope refusal; LLM planner routing; 6/6 paraphrased cohort questions matched exactly |
 | Scale evaluation (saved v1.5 run, real 1800-chunk index + local Qwen3-32B) | **13/13 PASS**: exact gold patient set for 6 paraphrased cohort questions at 50-patient scope and 300-patient scope, every expanded candidate verified, 12/12 audit records hash-chained; 300-patient queries 6.0–9.9 s (median 8.3 s) on one RTX 6000D |
-| Yankee AI desktop integration (saved v1.0.2 run; not re-run on v2.9.3) | Collection import 1500 files / 1800 chunks; golden remap **300/300**; Developer Evaluation **Recall@10 0.987, NDCG@10 0.724, Hit@1 0.473, MRR@10 0.640**; Knowledge Library `/search` Sources card `5 chunks`; real Ollama `qwen2.5:3b` answer for p0022 with citation chips `[1]`–`[3]`; Team A refused / Team B allowed on `p0050` |
+| Yankee AI desktop integration (saved v1.0.2 run; not re-run on v2.9.4) | Collection import 1500 files / 1800 chunks; golden remap **300/300**; Developer Evaluation **Recall@10 0.987, NDCG@10 0.724, Hit@1 0.473, MRR@10 0.640**; Knowledge Library `/search` Sources card `5 chunks`; real Ollama `qwen2.5:3b` answer for p0022 with citation chips `[1]`–`[3]`; Team A refused / Team B allowed on `p0050` |
 
-Earlier per-version verification logs (v1.4–v2.9.1) are archived in `CHANGELOG.md`; the table above
-shows the current v2.9.3 baseline plus the saved model-quality and Yankee desktop runs.
+Earlier per-version verification logs (v1.4–v2.9.3) are archived in `CHANGELOG.md`; the table above
+shows the current v2.9.4 baseline plus the saved model-quality and Yankee desktop runs.
 
 The agent layer adds seven tools over the same guard rails. In live runs on the shipped data,
 `list_scope` returned exactly the 50 ids of `team_a`; `patient_summary`/`medications`/`timeline`/
@@ -622,10 +626,10 @@ in `docs/yankee-integration.md`.
   audit chain from the Yankee v1.0.2 run, 0 violations, including the Team A refusal → Team B
   allowed records). The desktop verification record (import toast, 300/300 remap, Developer
   Evaluation metrics, `/search` bare-array contract, role-scope refusal vs allowed, real Qwen answer
-  and topology boundaries) is in `docs/yankee-integration.md`. v2.9.3 re-checks the `/search`
-  contract via `run_knowledge_search.sh` and the 180-check smoke on the clean copy; no new desktop
-  capture was recorded for v2.9.3. `MedVault_Demo.mp4` in the submission archive is the legacy v1.7
-  recording (9:13) and is pending replacement by the final v2.9.3 walkthrough; it is excluded from
+  and topology boundaries) is in `docs/yankee-integration.md`. v2.9.4 re-checks the `/search`
+  contract via `run_knowledge_search.sh` and the 183-check smoke on the clean copy; no new desktop
+  capture was recorded for v2.9.4. `MedVault_Demo.mp4` in the submission archive is the legacy v1.7
+  recording (9:13) and is pending replacement by the final v2.9.4 walkthrough; it is excluded from
   the clean public repo.
 * Inference is offline once models are cached (`HF_HUB_OFFLINE=1`); the local LLM loads lazily on
   first use.
@@ -636,7 +640,7 @@ in `docs/yankee-integration.md`.
 * Synthetic corpus and synthetic identifiers. Saved live runs cover English notes with
   Llama-3-8B-Instruct (selftest / generalization) and Qwen3-32B (scale run); Chinese support is
   covered by deterministic unit tests and a small real Qwen2.5-3B chart-QA check on the synthetic
-  corpus (v2.9.3), not by clinician review or an external EHR dataset.
+  corpus (v2.9.3–v2.9.4), not by clinician review or an external EHR dataset.
 * Role scopes are patient lists; the v2.1 Consult bridge adds explicit, time-limited, per-field
   sharing of one patient to one target role, and v2.2's care timeline/access monitor are derived
   views over those authorized records and audit records; broader per-document or document-level
@@ -656,8 +660,10 @@ in `docs/yankee-integration.md`.
   (including mm→cm sizes and multiple dates/medications/labs), but genuinely new EHR layouts or
   free-text phenomena such as negation, hedging and coreference would still need adaptation.
   v2.9.2 adds clause-level filtering for English/Chinese negation, family history and
-  allergy/discontinued-drug mentions, and requires a single patient for chart QA; extraction is
-  still rule/regex-based and does not cover every clinical phrasing.
+  allergy/discontinued-drug mentions, and requires a single patient for chart QA; v2.9.4 adds a
+  deterministic assertion guard (laterality, stage, date, drug, allergy, diagnosis/negation)
+  against cited chunks plus structured-field recovery, but this is a fixed-category check rather
+  than full claim-level entailment and cannot catch every paraphrase or rare condition.
   When a chart has multiple values for a field (e.g. an older and a newly ingested medication), all
   distinct values are shown with separate citations rather than silently picking one.
 * Live ingestion de-identifies the labelled header, registry identifiers and labelled
