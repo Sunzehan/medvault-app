@@ -6,13 +6,19 @@ loopback tunnels connect it to the A100 host that runs the MedVault FastAPI serv
 (`qwen2.5:3b` on GPU 1). This is a controlled on-premises-style demo, **not** a claim that the
 entire stack runs on one laptop with networking disabled. No external cloud service is used.
 
-**v2.9.4 status.** v2.9.4 is a chart-QA grounding patch (clinical-assertion checks over cited
+**v2.9.5 status.** v2.9.5 is a chart-QA grounding patch (evidence-adaptive sentence-level
+clinical assertion layer plus the v2.9.4 structured checks and recovery) and does not change the
+`/search` adapter contract. On the v2.9.5 source tree on A100, `scripts/smoke_v295.py` passed
+184 checks in place; clean-copy re-verification of the freshly rebuilt zip (including
+`scripts/run_knowledge_search.sh`) is pending while A100 SSH is unreachable. The desktop capture
+was **not** re-run to avoid loading the local machine. The desktop metrics below remain evidence
+for the v1.0.2 desktop run on the same synthetic collection, not a new v2.9.5 desktop session.
+
+**v2.9.4 status (historical).** v2.9.4 is a chart-QA grounding patch (clinical-assertion checks over cited
 chunks, structured recovery for false "not documented" answers, cited-only numeric grounding) and
-does not change the `/search` adapter contract. It is re-checked in the v2.9.4 clean copy with
+does not change the `/search` adapter contract. It was re-checked in the v2.9.4 clean copy with
 `scripts/run_knowledge_search.sh` (`KNOWLEDGE_SEARCH_PASS`) and `scripts/smoke_v294.py`
-(183 checks); the desktop capture was **not** re-run to avoid loading the local machine. The
-desktop metrics below remain evidence for the v1.0.2 desktop run on the same synthetic collection,
-not a new v2.9.4 desktop session.
+(183 checks).
 
 **v2.9.3 status (historical).** v2.9.3 is a chart-QA grounding patch (an LLM answer containing any
 number absent from the authorized records is withheld in favour of deterministic cited

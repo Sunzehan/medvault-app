@@ -680,7 +680,7 @@ def test_rest_knowledge_endpoint_bearer_and_role_header(tmp_path):
     client = TestClient(create_app(engine, MedVaultAgent(engine, facts=FACTS),
                                    knowledge_keys={"secret-a": "team_a"}))
     h = client.get("/health").json()
-    assert h["version"] == "2.9.4" and h["knowledge_library"]["endpoint"] == "/search"
+    assert h["version"] == "2.9.5" and h["knowledge_library"]["endpoint"] == "/search"
     assert {"dense", "hybrid", "bm25"} <= set(h["retrieval_modes"])
     payload = {"query": "What is the diagnosis for patient p0001?", "top_k": 2}
     assert client.post("/search", json=payload).status_code == 403
@@ -888,7 +888,7 @@ def test_rest_role_key_auth_session_and_ingest(tmp_path):
         role_keys={"secret-a": "team_a", "secret-b": "team_b"},
         operator_keys={"op-secret": "auditor"}))
     h = client.get("/health").json()
-    assert h["version"] == "2.9.4" and h["auth_required"] is True
+    assert h["version"] == "2.9.5" and h["auth_required"] is True
     assert h["role_auth"] is True
     assert h["operator_auth"] is True
     assert client.get("/auth/me", headers={"Authorization": "Bearer wrong"}).status_code == 403
@@ -1529,7 +1529,7 @@ def test_rest_audit_filters_console_details_and_privacy_status(tmp_path):
         "endpoint": "agent", "limit": 100}).json()["n_matched"] >= 1
 
     ps = client.get("/privacy/status").json()
-    assert ps["version"] == "2.9.4"
+    assert ps["version"] == "2.9.5"
     ac = ps["access_control"]
     assert ac["mode"] == "role_header"
     assert {r["role"] for r in ac["bound_roles"]} == {"team_a", "team_b"}
@@ -3146,7 +3146,7 @@ def test_patient_notes_inventory_and_request_body_limit(tmp_path):
                                     role_keys={"ka": "team_a"},
                                     max_body_bytes=800))
     lh = limited.get("/health").json()
-    assert lh["version"] == "2.9.4" and lh["limits"]["max_body_bytes"] == 800
+    assert lh["version"] == "2.9.5" and lh["limits"]["max_body_bytes"] == 800
     big = limited.post("/ask", headers=ha, json={
         "role": "team_a", "question": "x" * 1200})
     assert big.status_code == 413 and "too large" in big.json()["detail"]
@@ -3326,7 +3326,7 @@ def test_operator_only_auth_fails_closed_for_role_endpoints(tmp_path):
     ho = {"Authorization": "Bearer op"}
 
     h = client.get("/health").json()
-    assert h["version"] == "2.9.4"
+    assert h["version"] == "2.9.5"
     assert h["auth_required"] is True
     assert h["role_auth"] is False and h["operator_auth"] is True
 
@@ -3376,7 +3376,7 @@ def test_operator_only_auth_fails_closed_for_role_endpoints(tmp_path):
     ps = client.get("/privacy/status", headers=ho)
     assert ps.status_code == 200
     psj = ps.json()
-    assert psj["version"] == "2.9.4"
+    assert psj["version"] == "2.9.5"
     ac = psj["access_control"]
     assert ac["mode"] == "operator_keys" and ac["operator_keys"] == 1
     assert ac["scope"] == "operator"
@@ -4453,3 +4453,55 @@ def test_webui_has_assertion_and_structured_recovery_badges():
     assert "rec.structured_recovery" in INDEX_HTML
     assert "structured recovery · record value shown" in INDEX_HTML
     assert "clinical_conflicts" in INDEX_HTML
+
+
+# ---------------------------------------- v2.9.5 adaptive assertion layer
+
+def test_guard_adaptive_claim_catches_out_of_vocabulary_assertions():
+    hits = [Hit("doc_0001_0__0", "doc_0001_0", "p0001", CHUNK_1)]
+    rare_condition = guard.clinical_conflicts(
+        "Gaucher disease is present [doc_0001_0__0].", hits)
+    assert any(c["type"] == "adaptive_claim" for c in rare_condition)
+    rare_tx = guard.clinical_conflicts(
+        "Treatment with eliglustat is documented [doc_0001_0__0].", hits)
+    adaptive = [c for c in rare_tx if c["type"] == "adaptive_claim"]
+    assert adaptive and "eliglustat" in adaptive[0]["missing"]
+    compound = guard.clinical_conflicts(
+        "The patient has Ehlers-Danlos syndrome and takes ivacaftor "
+        "[doc_0001_0__0].", hits)
+    assert any(c["type"] == "adaptive_claim" for c in compound)
+
+
+def test_guard_adaptive_claim_accepts_grounded_paraphrase_and_abbreviations():
+    note = ("Discharge summary. Chronic kidney disease, stage II breast "
+            "carcinoma, left. Medications: empagliflozin. "
+            "Lab: hemoglobin A1c 1.3.")
+    hits = [Hit("doc_x__0", "doc_x", "p0022", note)]
+    answer = ("The patient has chronic kidney disease and stage II breast "
+              "carcinoma on the left, takes empagliflozin, and the latest "
+              "A1c is 1.3 [doc_x__0].")
+    assert guard.clinical_conflicts(answer, hits) == []
+
+
+def test_guard_adaptive_claim_skips_negative_hedged_and_question_sentences():
+    hits = [Hit("doc_0001_0__0", "doc_0001_0", "p0001", CHUNK_1)]
+    assert guard.clinical_conflicts(
+        "The record does not mention Ehlers-Danlos syndrome.", hits) == []
+    assert guard.clinical_conflicts(
+        "Possible Ehlers-Danlos syndrome cannot be excluded.", hits) == []
+    q = guard.clinical_conflicts(
+        "Could the patient have Gaucher disease?", hits)
+    assert not any(c["type"] == "adaptive_claim" for c in q)
+
+
+def test_pipeline_adaptive_claim_conflict_falls_back_to_grounded_fields(tmp_path):
+    engine, index, llm, registry, roles, audit_path = make_engine(
+        tmp_path,
+        reply="Treatment with eliglustat is documented [doc_0001_0__0].")
+    rec = engine.ask("team_a", "What is the diagnosis for patient p0001?")
+    assert not rec["refused"]
+    assert rec.get("assertion_fallback") is True
+    assert rec["generation_backend"] == "deterministic_extractive"
+    assert "eliglustat" not in rec["answer"].lower()
+    types = {c["type"] for c in rec["guard"]["clinical_conflicts"]}
+    assert "adaptive_claim" in types

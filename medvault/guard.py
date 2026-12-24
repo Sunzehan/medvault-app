@@ -217,10 +217,13 @@ def is_model_refusal(answer):
 # ---------------------------------------------------------------------------
 # Numeric checks catch changed doses/labs/dates, but a model can still flip a
 # laterality, swap a medication, change a cancer stage, or reverse a negation
-# while citing a valid chunk.  These deterministic checks compare the clinical
-# assertions in an answer with the *cited* evidence chunks.  They intentionally
-# use a small curated vocabulary plus transparent token normalization rather
-# than an outside model.
+# while citing a valid chunk.  Verification is layered: precise checks for
+# high-risk structured categories (laterality, stage, date, drug, allergy,
+# diagnosis/negation) plus an evidence-adaptive sentence-level coverage check
+# for clinical assertions outside the curated vocabulary.  The adaptive layer
+# builds its matching tokens from the cited chunks themselves (stem, trigram and
+# abbreviation normalization) rather than relying only on a fixed disease/drug
+# list, while still running locally without an outside verifier model.
 
 _NEGATIVE_FINDING_RL = [re.compile(p, re.I) for p in (
     r"\bnot\s+(?:documented|recorded|mentioned|listed|found|present|available|stated|reported)\b",
@@ -632,12 +635,217 @@ def _claim_conflicts(answer, hits):
     return conflicts
 
 
+# Evidence-adaptive layer: sentence-level grounding for clinical assertions that
+# fall outside the curated laterality/stage/date/drug/allergy/condition lists.
+# It derives its matching vocabulary from the cited chunks (stems, character
+# trigrams and common clinical abbreviations) and inspects assertion-bearing
+# phrases rather than relying only on fixed disease/drug enumerations.
+_ADAPTIVE_STOP = set(_CLAIM_STOP) | {
+    "based", "provided", "according", "available", "information", "data",
+    "reported", "described", "mentioned", "stated", "shown", "showing",
+    "noted", "noting", "currently", "recent", "recently", "latest", "last",
+    "previous", "prior", "initial", "followup", "follow", "up", "clinical",
+    "study", "studies", "imaging", "scan", "laboratory", "labs", "lab",
+    "result", "results", "value", "values", "level", "levels", "finding",
+    "findings", "medicine", "medicines", "treatment", "treatments",
+    "therapy", "therapies", "management", "care", "status", "condition",
+    "conditions", "disease", "diseases", "disorder", "disorders", "syndrome",
+    "syndromes", "present", "presents", "presented", "presenting", "normal",
+    "stable", "elevated", "low", "high", "mild", "moderate", "severe",
+    "chronic", "acute", "left", "right", "bilateral", "side", "sides",
+    "region", "involvement", "size", "diameter", "measure", "measures",
+    "measured", "measuring", "approximately", "about", "around", "daily",
+    "oral", "dose", "dosage", "doses", "taking", "takes", "taken", "took",
+    "prescribed", "prescription", "receiving", "received", "receives",
+    "treated", "started", "continue", "continued", "ongoing", "active",
+    "positive", "negative", "consistent", "compatible", "indicates",
+    "indicate", "shows", "show", "reveals", "reveal", "demonstrates",
+    "demonstrate", "suggests", "suggest", "includes", "include", "including",
+    "contains", "contain", "containing", "there", "here", "these", "those",
+    "this", "that", "also", "only", "well", "without", "within", "from",
+    "into", "over", "under", "after", "before", "during", "since", "between",
+    "among", "through", "per", "each", "all", "any", "both", "some", "more",
+    "most", "other", "another", "such", "same", "than", "then", "when",
+    "where", "while", "who", "which", "what", "how", "why", "can", "could",
+    "should", "would", "may", "might", "must", "will", "shall", "does",
+    "did", "done", "being", "been", "was", "were", "are", "is", "has",
+    "have", "had", "does", "yes", "if", "whether", "though", "although",
+    "because", "however", "therefore", "thus", "hence", "too", "very",
+    "much", "many", "few", "several", "single", "multiple", "non",
+    "presence", "absence", "evidence", "documentation", "summary", "report",
+    "problem", "problems", "issue", "issues", "impairment", "dysfunction",
+}
+_ADAPTIVE_SYNONYMS = {
+    "renal": "kidney", "hepatic": "liver", "cardiac": "heart",
+    "pulmonary": "lung", "cerebral": "brain", "haemoglobin": "hemoglobin",
+    "anaemia": "anemia", "oedema": "edema", "tumour": "tumor",
+    "malignancy": "cancer", "malignancies": "cancer", "carcinoma": "cancer",
+    "neoplasm": "cancer", "neoplasms": "cancer", "adenocarcinoma": "cancer",
+    "hypertensive": "hypertension", "diabetic": "diabetes",
+    "lesions": "lesion", "nodules": "lesion", "masses": "lesion",
+    "allergies": "allergy", "allergic": "allergy",
+}
+_ADAPTIVE_CLINICAL_SUFFIX_RX = re.compile(
+    r"(?:itis|osis|iasis|emia|aemia|pathy|pathy|oma|trophy|plasia|"
+    r"ectomy|oscopy|gram|vir|mab|nib|tinib|flozin|gliflozin|statin|sartan|"
+    r"pril|olol|mycin|cillin|azole|prazole|xaban|gatran|parin|tide|cycline|"
+    r"penem|dipine|fibrate|oxacin)$", re.I)
+_ADAPTIVE_SHORT_CLINICAL = {
+    "pain", "rash", "fever", "cough", "lump", "mass", "lesion", "nodule",
+    "edema", "bleed", "bleeding", "stroke", "sepsis", "asthma", "anemia",
+    "gout", "hernia", "trauma", "fracture", "tumor", "cancer", "polyp",
+    "infection", "pneumonia", "migraine", "epilepsy", "fibrosis", "stroke",
+}
+_ADAPTIVE_ASSERT_RX = re.compile(
+    r"\b(?:diagnos\w*|has|have|had|takes?|taking|prescribed|receives?|"
+    r"receiving|treated|treatment|therapy|medication|medications|lesion|mass|"
+    r"nodule|tumou?r|cancer|carcinoma|syndrome|disease|disorder|infection|"
+    r"positive|biopsy|lab|labs|level|value|shows?|reveals?|indicates?|"
+    r"demonstrates?|findings?|impression|assessment|compatible|consistent)\b",
+    re.I)
+_ADAPTIVE_HEDGE_RX = re.compile(
+    r"\b(?:possible|possibly|likely|unlikely|may|might|could|suspected|"
+    r"suspect|suggests?|suggesting|concern\s+for|rule\s+out|ruled\s+out|"
+    r"cannot\s+exclude|can't\s+exclude|unclear|uncertain|if|whether|"
+    r"recommend\w*|consider\w*|differential|question)\b", re.I)
+_ADAPTIVE_PHRASE_RX = re.compile(
+    r"\b(?:diagnosed\s+with|diagnosis\s+(?:is|of)|known\s+case\s+of|"
+    r"consistent\s+with|suffers?\s+from|has|have|had|takes?|taking|prescribed|"
+    r"receives?|receiving|treated\s+with|treatment\s+(?:with|using|plan\s+)?"
+    r"(?:is|includes?)?|therapy\s+with|started\s+on|placed\s+on|given|"
+    r"medications?\s+(?:prescribed\s+)?(?:is|are|include|includes)|"
+    r"allergic\s+to|allergy\s+to|positive\s+for|biopsy\s+(?:shows?|confirmed?)|"
+    r"shows?|reveals?|indicates?|demonstrates?|lab(?:oratory)?\s+"
+    r"(?:summary|result|value)?|level|value|lesion|mass|nodule|tumou?r|"
+    r"cancer|carcinoma|syndrome|disease|disorder|infection|deficiency)\s+"
+    r"(?:a\s+|an\s+|the\s+|is\s+|are\s+|of\s+|on\s+|with\s+)?"
+    r"([A-Za-z][A-Za-z0-9'/-]*(?:\s+[A-Za-z][A-Za-z0-9'/-]*){0,4})", re.I)
+_ADAPTIVE_PRE_DX_RX = re.compile(
+    r"\b([A-Za-z][A-Za-z0-9-]{2,})\s+"
+    r"(?:syndrome|disease|disorder|cancer|carcinoma|infection|deficiency)\b",
+    re.I)
+
+
+def _adaptive_normalize(text):
+    t = _scrub_answer(text or "").lower()
+    t = re.sub(r"\b(?:glycated\s+hemoglobin|glycated\s+haemoglobin|"
+               r"hemoglobin\s+a1c|haemoglobin\s+a1c|hba1c)\b", " a1c ", t)
+    t = re.sub(r"\bchronic\s+kidney\s+disease\b", " ckd ", t)
+    t = re.sub(r"\bend[- ]stage\s+(?:kidney|renal)\s+disease\b", " esrd ", t)
+    t = re.sub(r"\batrial\s+fibrillation\b", " afib ", t)
+    t = re.sub(r"\b(?:type\s*2\s+)?diabetes(?:\s+mellitus)?\b", " diabetes ", t)
+    t = re.sub(r"\bhigh\s+blood\s+pressure\b", " hypertension ", t)
+    return t
+
+
+def _adaptive_tokens(text):
+    out = []
+    for m in re.finditer(r"[a-z][a-z0-9-]{2,}", _adaptive_normalize(text)):
+        tok = m.group(0).strip("-")
+        if len(tok) <= 2 or tok.isdigit() or tok in _ADAPTIVE_STOP:
+            continue
+        canon = _TERM_SYNONYMS.get(tok, _ADAPTIVE_SYNONYMS.get(tok, tok))
+        if canon in _ADAPTIVE_STOP:
+            continue
+        out.append(canon)
+    return out
+
+
+def _adaptive_stem(tok):
+    tok = tok.strip("-")
+    for suf in ("izations", "ization", "ations", "ation", "ingly", "edly",
+                "ing", "ies", "ied", "ed", "es", "s", "ly", "ity", "ic",
+                "al", "ous", "ive", "ion"):
+        if len(tok) - len(suf) >= 4 and tok.endswith(suf):
+            base = tok[:-len(suf)]
+            return base + "y" if suf == "ies" else base
+    return tok
+
+
+def _adaptive_trigrams(s):
+    return {s[i:i + 3] for i in range(len(s) - 2)} if len(s) >= 3 else {s}
+
+
+def _adaptive_grounded(tok, ev_tokens, ev_stems):
+    if tok in ev_tokens or _adaptive_stem(tok) in ev_stems:
+        return True
+    tg = _adaptive_trigrams(tok)
+    if len(tg) < 3:
+        return False
+    for e in ev_tokens:
+        if len(e) < 4:
+            continue
+        eg = _adaptive_trigrams(e)
+        if eg and len(tg & eg) / len(tg | eg) >= 0.62:
+            return True
+    return False
+
+
+def _adaptive_claim_conflicts(answer, hits):
+    """Evidence-adaptive sentence-level clinical assertion grounding.
+
+    Unlike the curated category checks, this layer does not need the asserted
+    condition/drug to appear in a built-in list.  It extracts assertion-bearing
+    phrases, canonicalises common clinical abbreviations/synonyms, and matches
+    their content tokens against tokens/stems/character-trigrams derived from
+    the cited chunks.  Negative, family-history, hedged and question sentences
+    are left to the precise layers or treated as non-claims.
+    """
+    if not answer or not hits:
+        return []
+    evidence = "\n".join(deidentify(getattr(h, "text", "") or "")
+                         for h in hits or [])
+    ev_tokens = set(_adaptive_tokens(evidence))
+    if not ev_tokens:
+        return []
+    ev_stems = {_adaptive_stem(t) for t in ev_tokens}
+    conflicts = []
+    for sent in re.split(r"[.!?\n]+", _scrub_answer(answer)):
+        sent = sent.strip()
+        if len(sent) < 8:
+            continue
+        if (is_negative_finding(sent) or _NEG_CTX_RX.search(sent)
+                or _FAMILY_RX.search(sent)):
+            continue
+        if _ADAPTIVE_HEDGE_RX.search(sent) or sent.endswith("?"):
+            continue
+        if not _ADAPTIVE_ASSERT_RX.search(sent):
+            continue
+        missing = []
+        seen = set()
+        for m in _ADAPTIVE_PHRASE_RX.finditer(sent):
+            for tok in _adaptive_tokens(m.group(1)):
+                if tok not in seen and not _adaptive_grounded(tok, ev_tokens, ev_stems):
+                    seen.add(tok)
+                    missing.append(tok)
+        for m in _ADAPTIVE_PRE_DX_RX.finditer(_adaptive_normalize(sent)):
+            for tok in _adaptive_tokens(m.group(1)):
+                if tok not in seen and not _adaptive_grounded(tok, ev_tokens, ev_stems):
+                    seen.add(tok)
+                    missing.append(tok)
+        for tok in _adaptive_tokens(sent):
+            if tok in seen or _adaptive_grounded(tok, ev_tokens, ev_stems):
+                continue
+            if _ADAPTIVE_CLINICAL_SUFFIX_RX.search(tok) or tok in _ADAPTIVE_SHORT_CLINICAL:
+                seen.add(tok)
+                missing.append(tok)
+        if missing:
+            conflicts.append({
+                "type": "adaptive_claim",
+                "claim": sent[:160],
+                "missing": sorted(missing)[:6],
+                "evidence": "clinical assertion not grounded in cited chunks",
+            })
+    return conflicts
+
+
 def clinical_conflicts(answer, hits):
     """Return a list of non-numeric clinical conflicts against cited evidence.
 
     Each item is a JSON-serialisable dict with ``type`` and details.  An empty
-    list means laterality, stage, ISO dates, asserted conditions/negations,
-    medications and allergy statements are consistent with the cited chunks.
+    list means the precise category guards (laterality, stage, ISO date,
+    medication activity, allergy, diagnosis/negation) and the evidence-adaptive
+    sentence-level claim coverage check agree with the cited chunks.
     """
     if not answer or not hits:
         return []
@@ -685,6 +893,7 @@ def clinical_conflicts(answer, hits):
 
     conflicts.extend(_allergy_conflicts(answer, hits))
     conflicts.extend(_claim_conflicts(answer, hits))
+    conflicts.extend(_adaptive_claim_conflicts(answer, hits))
     # Deduplicate identical conflict dicts while preserving order.
     out, seen = [], set()
     for c in conflicts:

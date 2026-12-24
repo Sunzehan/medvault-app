@@ -4,7 +4,29 @@ This file preserves the detailed release-by-release notes and verification log f
 
 ---
 
-# v2.9.4 (current)
+# v2.9.5 (current)
+
+- **Evidence-adaptive clinical assertion layer.** `guard.clinical_conflicts()` now augments
+  the precise structured checks with `_adaptive_claim_conflicts()`: it inspects
+  assertion-bearing phrases and clinical-looking tokens, derives matching tokens from the
+  cited chunks (stems, character trigrams and clinical abbreviation/synonym normalization),
+  and skips negative, family-history, hedged and question sentences. Assertions such as
+  "Treatment with eliglustat is documented" or "Gaucher disease is present" that are not in
+  the curated disease/drug lists are withheld with an `adaptive_claim` conflict and
+  `assertion_fallback: true`.
+- **Grounded paraphrase acceptance.** Explicit abbreviations and normalized phrases such as
+  hemoglobin A1c / HbA1c and chronic kidney disease / CKD, plus stem/trigram matching, keep
+  grounded paraphrases from being falsely flagged; the adaptive layer is evaluated only
+  against the chunks the answer cites.
+- **Tests and validation:** 4 new regressions (**154 passed**, A100 in place); `scripts/smoke_v294.py`
+  renamed to `scripts/smoke_v295.py` with a real-index adaptive-claim check (**184/184** in place,
+  `SMOKE_V295_PASS`). Clean-copy verification of the rebuilt v2.9.5 zip is pending: A100 SSH
+  became unreachable immediately after the in-place run; service on port 8768 was not restarted
+  from v2.9.4 to v2.9.5 yet.
+
+---
+
+# v2.9.4
 
 - **Clinical-assertion grounding over cited chunks.** New `guard.clinical_conflicts(answer, hits)`
   checks a generated answer's laterality (left/right/bilateral), cancer/TNM stage, ISO date,

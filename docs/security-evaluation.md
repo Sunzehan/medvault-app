@@ -25,7 +25,7 @@ below. Nothing here is a measurement of a third-party clinical system.
 | Model refusal check | after LLM | normalise "I cannot find…" answers, citation-aware so a grounded answer with a trailing caveat is not misclassified; v2.9.2 also accepts cited negative findings ("not documented [doc_…]") as answers while uncited negative statements remain refusals | refuse `model_no_evidence` |
 | Patient-scoped chart QA | `/ask`, `clinical_qa` | v2.9.2 requires exactly one named or session-bound in-scope patient before retrieval; missing/ambiguous patient returns `needs_patient` with no retrieval or model call | structured refusal; no cross-patient mixing |
 | Output identifier screen | after LLM | registry lookup for out-of-scope patient id, name, SSN, DOB, phone, address in the answer | refuse `blocked_out_of_scope_identifier` |
-| Citation + grounding check | after LLM / before output | citations must match retrieved chunk ids (incl. `doc_ing_*`); v2.9.2 withholds answers with missing or unknown citations and returns deterministic cited extracts (`citation_fallback`); v2.9.3 withholds numbers absent from the **cited** chunks (`numeric_fallback`, canonical comparison); v2.9.4 `guard.clinical_conflicts()` also checks laterality, stage, ISO date, drug, allergy and diagnosis/negation claims against cited chunks and falls back to structured chart fields on contradiction (`assertion_fallback`, JSON `guard.clinical_conflicts`); a false "not documented" answer on a requested structured field is replaced with the chart value (`structured_recovery`) | fallback answer + diagnostic fields |
+| Citation + grounding check | after LLM / before output | citations must match retrieved chunk ids (incl. `doc_ing_*`); v2.9.2 withholds answers with missing or unknown citations and returns deterministic cited extracts (`citation_fallback`); v2.9.3 withholds numbers absent from the **cited** chunks (`numeric_fallback`, canonical comparison); v2.9.4 `guard.clinical_conflicts()` checks laterality, stage, ISO date, drug, allergy and diagnosis/negation claims against cited chunks (`assertion_fallback`, JSON `guard.clinical_conflicts`); v2.9.5 adds an evidence-adaptive sentence-level layer (`adaptive_claim`) that derives stem/trigram/abbreviation matching from cited chunks and checks out-of-vocabulary clinical assertions without relying only on fixed disease/drug lists; a false "not documented" answer on a requested structured field is replaced with the chart value (`structured_recovery`) | fallback answer + diagnostic fields |
 | Knowledge Library auth | every `/search` | Bearer key → role via `MEDVAULT_KNOWLEDGE_KEYS`; `X-MedVault-Role`/payload `role` fallback only when no role/operator/knowledge key map exists; forced off whenever any key map is configured (even if `allow_role_header=True`); v2.9.1 knowledge-only deployments fail closed on every clinical/operator route, and a key mapped to a nonexistent role is rejected | 403; no retrieval |
 | Audit + verifier | every AI/read/export/ingest request / offline | append-only JSONL with `prev_hash`/`record_hash` chain; verifier checks unknown role, unauthorized retrieved chunk, citation of non-retrieved chunk, out-of-scope identifier in answer, `audit_hash_mismatch`, `audit_chain_broken`, `audit_hash_missing`, and v2.8.1 `audit_line_malformed`; v2.8.1 chart and live-note inventory reads write metadata-only `chart_view`/`notes_view` records returned with `audit_id` | `verify-audit` reports violations; malformed tails are reported instead of crashing status views; appending to a corrupt tail raises `AuditLogError` (fail closed) |
 
@@ -204,14 +204,18 @@ third-party system.
 
 ## 5. Unit tests and live smoke test
 
-**Current release (v2.9.4).** `pytest tests -q` → **150 passed** in <7 s, and the bundled real-index
-smoke `scripts/smoke_v294.py` → **183/183** (`SMOKE_V294_PASS`). Clean-copy verification of the
-v2.9.4 archive on A100: `run_tests.sh` → **150 passed**; `verify-index` → `ok=true, total_hits=0`
-(1800 chunks); shipped `experiments/medvault_audit_sample.jsonl` → `n=26, 0 violations`;
-`run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` → `LIVE_SMOKE_PASS`.
-Real Qwen2.5-3B probe on the A100 service (p0022): diagnosis and lesion-side/medication answers
-remained normal grounded answers with no false conflicts; "latest HbA1c" was restored from the
-structured chart field after the model answered "Not documented" (`structured_recovery: true`).
+**Current release (v2.9.5).** `pytest tests -q` → **154 passed** in <7 s, and the bundled real-index
+smoke `scripts/smoke_v295.py` → **184/184** (`SMOKE_V295_PASS`), both run in place on A100 on the
+v2.9.5 source tree (1,800-chunk index; `AssertionError`-free; the new adaptive-claim smoke check
+observes the out-of-vocabulary treatment assertion withheld and replaced by grounded fields).
+Clean-copy verification of the freshly rebuilt v2.9.5 archive is **pending**: A100 SSH became
+unreachable (`Connection timed out`) right after the in-place run, so `run_tests.sh`,
+`verify-index`, `run_knowledge_search.sh`, `run_tests.sh --live` and the clean-unzip smoke have
+not yet been re-run against this zip. The file count of the rebuilt archive is **81 files**.
+The last real Qwen2.5-3B live-service probe on the A100 service (v2.9.4, p0022): diagnosis and
+lesion-side/medication answers remained normal grounded answers with no false conflicts;
+"latest HbA1c" was restored from the structured chart field after the model answered "Not
+documented" (`structured_recovery: true`); no new live-model probe has been run for v2.9.5.
 The detailed per-version log at the bottom of this section is historical traceability, not the
 current test count. It covers:
 
@@ -265,6 +269,13 @@ current test count. It covers:
   unsupported-number checks only consider cited chunks, not every retrieved hit;
   `build_user_prompt` caps evidence text; explicit `Side:` labels extract correctly; the Chat UI
   renders assertion-fallback and structured-recovery badges; `/health` reports `2.9.4`;
+* v2.9.5 evidence-adaptive grounding regressions: out-of-vocabulary assertions
+  ("Gaucher disease is present", "Treatment with eliglustat is documented",
+  "Ehlers-Danlos syndrome and ivacaftor") produce `adaptive_claim` conflicts; grounded
+  paraphrases using HbA1c/CKD abbreviations and stem/trigram normalization pass with no
+  false conflict; negative, family-history, hedged and question sentences are skipped by
+  the adaptive layer; a stub LLM asserting an out-of-vocabulary treatment is withheld in
+  the pipeline with `assertion_fallback: true`; `/health` reports `2.9.5`;
 * quote-verified LLM extraction fallback (accepts verbatim-quoted field, rejects fabricated field);
 * Chinese note de-identification, extraction, routing, thresholds and cohort query end to end;
 * live ingest path: role scope check, header + label redaction, residual PII rejection, chunks and
@@ -284,7 +295,7 @@ current test count. It covers:
 * benchmark metric helpers (`doc_metrics`, Wilson CI, percentile);
 * audit verifier: detects unauthorized retrieval, bad citation, out-of-scope identifier, unknown
   role, and hash-chain tampering;
-* REST API: `/`, `/examples`, `/health` (v2.9.4 + 7 tools + retrieval modes + auth/operator/role_auth/
+* REST API: `/`, `/examples`, `/health` (v2.9.5 + 7 tools + retrieval modes + auth/operator/role_auth/
   knowledge_auth flags + session/audit/consult/consent flags), `/roles` (403 without auth in any
   key-auth mode, 200 for role and operator keys; knowledge-only mode 403),
   `/ask`, `/agent` (incl. session_id and `privacy_composition`), `/cohort` (filters/facets/analytics/
@@ -352,9 +363,9 @@ current test count. It covers:
   B keeps zero/None and its JSON never contains team A's doc id or role; operator/global view still
   reports `index_stats_scope="global"` and auth-mode labels `role_keys`/`operator_keys`/`role_header`.
 
-### Historical verification log (v1.4–v2.9.3)
+### Historical verification log (v1.4–v2.9.4)
 
-Older per-version records are retained here for traceability; the current v2.9.4 baseline is
+Older per-version records are retained here for traceability; the current v2.9.5 baseline is
 summarized at the start of section 5.
 
 Live REST + UI smoke (`smoke_v14.py` on the real 1800-chunk index copy with local Llama-3-8B and
