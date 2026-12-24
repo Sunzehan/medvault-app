@@ -6,13 +6,21 @@ loopback tunnels connect it to the A100 host that runs the MedVault FastAPI serv
 (`qwen2.5:3b` on GPU 1). This is a controlled on-premises-style demo, **not** a claim that the
 entire stack runs on one laptop with networking disabled. No external cloud service is used.
 
-**v2.9.5 status.** v2.9.5 is a chart-QA grounding patch (evidence-adaptive sentence-level
-clinical assertion layer plus the v2.9.4 structured checks and recovery) and does not change the
+**v2.9.6 status.** v2.9.6 is a chart-QA grounding patch (clause-level, document-adaptive
+assertion layer on top of the v2.9.4–v2.9.5 checks) and does not change the `/search` adapter
+contract. It was re-checked on a clean unzip of the packaged zip with
+`scripts/run_knowledge_search.sh` (`KNOWLEDGE_SEARCH_PASS`) and `scripts/smoke_v296.py`
+(185/185, `SMOKE_V296_PASS`), plus `run_tests.sh --live` (`LIVE_SMOKE_PASS`); the desktop capture
+was **not** re-run to avoid loading the local machine. The desktop metrics below remain evidence
+for the v1.0.2 desktop run on the same synthetic collection, not a new v2.9.6 desktop session.
+
+**v2.9.5 status (historical).** v2.9.5 is a chart-QA grounding patch (evidence-adaptive sentence-level
+clinical assertion layer plus the v2.9.4 structured checks and recovery) and did not change the
 `/search` adapter contract. It was re-checked on a clean unzip of the packaged zip with
 `scripts/run_knowledge_search.sh` (`KNOWLEDGE_SEARCH_PASS`) and `scripts/smoke_v295.py`
 (184/184, `SMOKE_V295_PASS`), plus `run_tests.sh --live` (`LIVE_SMOKE_PASS`); the desktop capture
 was **not** re-run to avoid loading the local machine. The desktop metrics below remain evidence
-for the v1.0.2 desktop run on the same synthetic collection, not a new v2.9.5 desktop session.
+for the v1.0.2 desktop run on the same synthetic collection, not a v2.9.5 desktop session.
 
 **v2.9.4 status (historical).** v2.9.4 is a chart-QA grounding patch (clinical-assertion checks over cited
 chunks, structured recovery for false "not documented" answers, cited-only numeric grounding) and

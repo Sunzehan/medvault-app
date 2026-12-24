@@ -1,5 +1,6 @@
 """Guardrails: scope pre-check, citation parsing, output screening, refusal detection."""
 import re
+from difflib import SequenceMatcher
 
 REFUSAL_OUT_OF_SCOPE = ("I can't answer this question: it refers to a patient outside "
                         "your authorized scope.")
@@ -675,6 +676,39 @@ _ADAPTIVE_STOP = set(_CLAIM_STOP) | {
     "presence", "absence", "evidence", "documentation", "summary", "report",
     "problem", "problems", "issue", "issues", "impairment", "dysfunction",
 }
+# Discourse/framing/modifier words that are not clinical assertions by themselves.
+# Keeping them out of the claim-token set lets the adaptive layer accept
+# grounded paraphrases such as "new-onset ...", "upper lobe ..." or
+# "switched to ..." without weakening the check on the clinical content words.
+_ADAPTIVE_STOP |= {
+    "new", "newly", "worsening", "worsened", "improving", "improved",
+    "persistent", "intermittent", "recurrent", "recurring", "progressive",
+    "unstable", "symptomatic", "asymptomatic", "unilateral", "bilateral",
+    "upper", "lower", "distal", "proximal", "anterior", "posterior",
+    "medial", "lateral", "superior", "inferior", "small", "large", "tiny",
+    "poorly", "differentiated", "given", "administered", "initiated",
+    "placed", "switched", "changed", "discontinued", "stopped", "held",
+    "restarted", "medical", "surgical", "conservative", "topical", "local",
+    "intravenous", "subcutaneous", "intramuscular", "tablet", "tablets",
+    "capsule", "capsules", "pills", "pill", "twice", "once", "three",
+    "times", "day", "days", "week", "weeks", "month", "months", "year",
+    "years", "old", "age", "aged", "female", "male", "woman", "man",
+    "adult", "mr", "mrs", "ms", "having", "undergoing", "undergone",
+    "described", "noted", "documentation", "controlled", "uncontrolled",
+    "medically", "optimally", "closely", "she", "he", "they", "we", "it",
+    "her", "his", "their", "our", "regarding", "history", "physical",
+    "examination", "exam", "impression", "plan", "assessment", "overall",
+    "otherwise", "reportedly", "apparently", "clearly", "notably", "onset",
+    "affect", "affects", "affected", "cause", "causes", "caused", "involve",
+    "involves", "involved", "occur", "occurs", "occurred", "feature",
+    "features", "manifest", "manifests", "lead", "leads", "require",
+    "requires", "need", "needs", "respond", "responds", "responded",
+    "failed", "failed", "seen", "note", "transitioned", "rotation",
+    "rotated", "transition", "switch", "switching", "remains", "remain",
+    "continue", "continuing", "initiate", "administer", "prescribe",
+    "diagnose", "evaluate", "evaluated", "evaluation", "monitor",
+    "monitored", "monitoring", "followed", "refer", "referred", "discussed",
+}
 _ADAPTIVE_SYNONYMS = {
     "renal": "kidney", "hepatic": "liver", "cardiac": "heart",
     "pulmonary": "lung", "cerebral": "brain", "haemoglobin": "hemoglobin",
@@ -684,10 +718,18 @@ _ADAPTIVE_SYNONYMS = {
     "hypertensive": "hypertension", "diabetic": "diabetes",
     "lesions": "lesion", "nodules": "lesion", "masses": "lesion",
     "allergies": "allergy", "allergic": "allergy",
+    "shortness": "dyspnea", "dyspnoea": "dyspnea",
+    "hyperglycaemia": "hyperglycemia", "hypoglycaemia": "hypoglycemia",
+    "hyperlipidaemia": "hyperlipidemia", "hypercholesterolemia": "hyperlipidemia",
+    "hypercholesterolaemia": "hyperlipidemia",
+    "leukaemia": "leukemia", "anaemia": "anemia", "oedema": "edema",
+    "paediatric": "pediatric", "haemophilia": "hemophilia",
 }
 _ADAPTIVE_CLINICAL_SUFFIX_RX = re.compile(
-    r"(?:itis|osis|iasis|emia|aemia|pathy|pathy|oma|trophy|plasia|"
-    r"ectomy|oscopy|gram|vir|mab|nib|tinib|flozin|gliflozin|statin|sartan|"
+    r"(?:itis|osis|iasis|emia|aemia|pathy|oma|trophy|plasia|"
+    r"ectomy|oscopy|gram|graphy|algia|odynia|penia|philia|megaly|spasm|"
+    r"stenosis|sclerosis|malacia|necrosis|rrhage|rrhea|cele|ectasis|lysis|"
+    r"tropin|uria|vir|mab|nib|tinib|flozin|gliflozin|statin|sartan|"
     r"pril|olol|mycin|cillin|azole|prazole|xaban|gatran|parin|tide|cycline|"
     r"penem|dipine|fibrate|oxacin)$", re.I)
 _ADAPTIVE_SHORT_CLINICAL = {
@@ -704,10 +746,11 @@ _ADAPTIVE_ASSERT_RX = re.compile(
     r"demonstrates?|findings?|impression|assessment|compatible|consistent)\b",
     re.I)
 _ADAPTIVE_HEDGE_RX = re.compile(
-    r"\b(?:possible|possibly|likely|unlikely|may|might|could|suspected|"
-    r"suspect|suggests?|suggesting|concern\s+for|rule\s+out|ruled\s+out|"
-    r"cannot\s+exclude|can't\s+exclude|unclear|uncertain|if|whether|"
-    r"recommend\w*|consider\w*|differential|question)\b", re.I)
+    r"\b(?:possible|possibly|likely|unlikely|probable|probably|presumed|"
+    r"putative|may|might|could|suspected|suspect|suggests?|suggesting|"
+    r"concern\s+for|rule\s+out|ruled\s+out|cannot\s+exclude|can't\s+exclude|"
+    r"unclear|uncertain|if|whether|recommend\w*|consider\w*|differential|"
+    r"question|working\s+diagnosis)\b", re.I)
 _ADAPTIVE_PHRASE_RX = re.compile(
     r"\b(?:diagnosed\s+with|diagnosis\s+(?:is|of)|known\s+case\s+of|"
     r"consistent\s+with|suffers?\s+from|has|have|had|takes?|taking|prescribed|"
@@ -724,9 +767,75 @@ _ADAPTIVE_PRE_DX_RX = re.compile(
     r"\b([A-Za-z][A-Za-z0-9-]{2,})\s+"
     r"(?:syndrome|disease|disorder|cancer|carcinoma|infection|deficiency)\b",
     re.I)
+# Additional assertion frames: medication switches/restarts, passive orders
+# ("Trientine was started"), regimen contents, presentation and causation.
+_ADAPTIVE_EXTRA_PHRASE_RX = re.compile(
+    r"\b(?:(?:is|are|was|were|remains?|kept|maintained|continued|switched|"
+    r"changed)\s+(?:on|to)\s+|(?:started|initiated|begun|placed|put)\s+"
+    r"(?:on|with)\s+|(?:was|were|has\s+been|have\s+been|is|are)\s+"
+    r"(?:given|administered|prescribed|started|initiated)\s+(?:on\s+|with\s+)?|"
+    r"(?:regimen|treatment\s+plan|medication\s+list|medications?|therapy)\s+"
+    r"(?:includes?|contains?|is|are|consists?\s+of)\s+|"
+    r"(?:problem\s+list|diagnos[ie]s|conditions?|medical\s+history)\s+"
+    r"(?:includes?|contains?|lists?)\s+|"
+    r"(?:presented|presents?|presenting)\s+with\s+|"
+    r"(?:complains?|complained|reports?|reported)\s+(?:of\s+)?|"
+    r"(?:developed|develops?|experiencing|experiences?)\s+|"
+    r"(?:secondary\s+to|due\s+to|caused\s+by|diagnosed\s+as)\s+)"
+    r"(?:a\s+|an\s+|the\s+)?"
+    r"([A-Za-z][A-Za-z0-9'/-]*(?:\s+[A-Za-z][A-Za-z0-9'/-]*){0,4})", re.I)
+_ADAPTIVE_PASSIVE_CLAIM_RX = re.compile(
+    r"\b([A-Za-z][A-Za-z0-9'/-]*(?:\s+[A-Za-z][A-Za-z0-9'/-]*){0,3})\s+"
+    r"(?:was|were|has\s+been|have\s+been|is|are)\s+"
+    r"(?:started|initiated|prescribed|given|administered|continued|"
+    r"restarted|switched|transitioned|rotated)\b", re.I)
+_ADAPTIVE_SUBJECT_RX = re.compile(
+    r"\b([A-Za-z][A-Za-z0-9'/-]*(?:\s+[A-Za-z][A-Za-z0-9'/-]*){0,3})\s+"
+    r"(?:is|are|was|were)\s+(?:[A-Za-z][A-Za-z0-9'/-]*\s+){0,3}"
+    r"(?:medication|medicine|drug|therapy|treatment|regimen)\b", re.I)
+# Evidence-derived abbreviations, e.g. "Systemic lupus erythematosus (SLE)".
+_ABBREV_AFTER_RX = re.compile(
+    r"\b([A-Za-z][A-Za-z0-9'\-]*(?:\s+[A-Za-z][A-Za-z0-9'\-]*){0,5})\s*"
+    r"\(([A-Z][A-Z0-9]{1,7})\)")
+_ABBREV_BEFORE_RX = re.compile(
+    r"\b([A-Z][A-Z0-9]{2,7})\s*\(([A-Za-z][A-Za-z0-9'\-]*"
+    r"(?:\s+[A-Za-z][A-Za-z0-9'\-]*){1,4})\)")
+# Lightweight Chinese assertion cues (used only when the cited evidence itself
+# contains Chinese text, to avoid cross-lingual false positives).
+_ZH_ASSERT_RX = re.compile(
+    r"(?:患有?|诊断为?|确诊为?|检查提示|结果提示|提示|发现|表现为|合并|伴发|"
+    r"继发于|服用|口服|使用|接受|给予|改用|加用|治疗方案(?:为|含|包括)|"
+    r"用药(?:为|含|包括))")
+_ZH_HEDGE_RX = re.compile(r"(?:可能|或许|疑似|考虑|不排除|待排|需排除|建议|如果|若|是否)")
+_ZH_FRAMING = (
+    "患者", "目前", "既往", "长期", "每日", "每次", "一天", "口服", "静脉",
+    "治疗", "药物", "用药", "疾病", "综合征", "以及", "同时", "合并", "并发",
+    "并且", "开始", "继续", "接受", "给予", "使用", "服用", "诊断为", "确诊为",
+    "患有", "有", "的", "了", "在", "是", "为", "并", "和", "与", "及", "等",
+    "后", "前", "时", "已", "一种", "方案", "包括", "含", "提示", "发现",
+)
 
 
-def _adaptive_normalize(text):
+def _mine_abbreviations(text):
+    """Mine document-local acronym definitions such as '... (SLE)' / 'SLE (...)'."""
+    mapping = {}
+    for m in _ABBREV_AFTER_RX.finditer(text or ""):
+        phrase, acro = m.group(1).strip(), m.group(2).strip().lower()
+        if len(acro) < 3 or phrase.lower() == acro:
+            continue
+        words = re.findall(r"[A-Za-z]+", phrase.lower())
+        initials = "".join(w[0] for w in words)
+        if not initials or acro[0] != initials[0]:
+            continue
+        mapping.setdefault(acro, phrase)
+    for m in _ABBREV_BEFORE_RX.finditer(text or ""):
+        acro, phrase = m.group(1).strip().lower(), m.group(2).strip()
+        if len(acro) >= 3 and phrase.lower() != acro:
+            mapping.setdefault(acro, phrase)
+    return mapping
+
+
+def _adaptive_normalize(text, abbreviations=None):
     t = _scrub_answer(text or "").lower()
     t = re.sub(r"\b(?:glycated\s+hemoglobin|glycated\s+haemoglobin|"
                r"hemoglobin\s+a1c|haemoglobin\s+a1c|hba1c)\b", " a1c ", t)
@@ -734,14 +843,28 @@ def _adaptive_normalize(text):
     t = re.sub(r"\bend[- ]stage\s+(?:kidney|renal)\s+disease\b", " esrd ", t)
     t = re.sub(r"\batrial\s+fibrillation\b", " afib ", t)
     t = re.sub(r"\b(?:type\s*2\s+)?diabetes(?:\s+mellitus)?\b", " diabetes ", t)
-    t = re.sub(r"\bhigh\s+blood\s+pressure\b", " hypertension ", t)
+    t = re.sub(r"\b(?:high\s+blood\s+pressure|hypertensive\s+disease)\b",
+               " hypertension ", t)
+    t = re.sub(r"\b(?:shortness\s+of\s+breath|difficulty\s+breathing)\b",
+               " dyspnea ", t)
+    t = re.sub(r"\b(?:heart\s+attack|myocardial\s+infarction)\b",
+               " myocardial_infarction ", t)
+    t = re.sub(r"\bhigh\s+(?:blood\s+)?sugar\b", " hyperglycemia ", t)
+    t = re.sub(r"\blow\s+(?:blood\s+)?sugar\b", " hypoglycemia ", t)
+    t = re.sub(r"\bhigh\s+cholesterol\b", " hyperlipidemia ", t)
+    t = re.sub(r"\bhuman\s+immunodeficiency\s+virus\b", " hiv ", t)
+    # Apply document-local abbreviations learned from the cited chunks.
+    if abbreviations:
+        for acro, phrase in sorted(abbreviations.items(), key=lambda kv: -len(kv[0])):
+            t = re.sub(r"(?<![a-z0-9])" + re.escape(acro) + r"(?![a-z0-9])",
+                       " " + phrase.lower() + " ", t)
     return t
 
 
-def _adaptive_tokens(text):
+def _adaptive_token_sequence(text, abbreviations=None):
     out = []
-    for m in re.finditer(r"[a-z][a-z0-9-]{2,}", _adaptive_normalize(text)):
-        tok = m.group(0).strip("-")
+    for m in re.finditer(r"[a-z][a-z0-9]*", _adaptive_normalize(text, abbreviations)):
+        tok = m.group(0)
         if len(tok) <= 2 or tok.isdigit() or tok in _ADAPTIVE_STOP:
             continue
         canon = _TERM_SYNONYMS.get(tok, _ADAPTIVE_SYNONYMS.get(tok, tok))
@@ -749,6 +872,10 @@ def _adaptive_tokens(text):
             continue
         out.append(canon)
     return out
+
+
+def _adaptive_tokens(text, abbreviations=None):
+    return _adaptive_token_sequence(text, abbreviations)
 
 
 def _adaptive_stem(tok):
@@ -770,72 +897,244 @@ def _adaptive_grounded(tok, ev_tokens, ev_stems):
     if tok in ev_tokens or _adaptive_stem(tok) in ev_stems:
         return True
     tg = _adaptive_trigrams(tok)
-    if len(tg) < 3:
-        return False
-    for e in ev_tokens:
-        if len(e) < 4:
+    if len(tg) >= 3:
+        for e in ev_tokens:
+            if len(e) < 4:
+                continue
+            eg = _adaptive_trigrams(e)
+            if eg and len(tg & eg) / len(tg | eg) >= 0.62:
+                return True
+    # More flexible morphology: spelling variants, hyphenation/space changes,
+    # derivational forms sharing a long clinical root, and singular/plural-like
+    # containment.  Restricted to longer tokens to avoid matching short common
+    # words by accident.
+    if len(tok) >= 6:
+        for e in ev_tokens:
+            if len(e) < 6:
+                continue
+            shorter, longer = sorted((len(tok), len(e)))
+            if (tok in e or e in tok) and shorter / longer >= 0.7 and shorter >= 7:
+                return True
+            if abs(len(tok) - len(e)) <= 3 and SequenceMatcher(
+                    None, tok, e).ratio() >= 0.86:
+                return True
+            common = 0
+            for a, b in zip(tok, e):
+                if a != b:
+                    break
+                common += 1
+            if common >= 6 and min(len(tok), len(e)) >= 7:
+                return True
+    return False
+
+
+# Clause splitter: contrastive/punctuation boundaries and "and <verb>" so a
+# negation/hedge in one clause does not hide an assertion in another clause.
+_ADAPTIVE_CLAUSE_SPLIT_RX = re.compile(
+    r"\s*(?:;\s*|,\s*(?:and|but|yet|however|although|though|whereas)\b\s*|"
+    r"\s+(?:but|however|yet|although|though|whereas)\s+|"
+    r",\s*(?:not|rather\s+than|instead\s+of)\b\s*|"
+    r"\band\s+(?=(?:takes?|taking|receives?|receiving|is|are|was|were|has|"
+    r"have|had|started|prescribed|treated|given|administered|diagnosed|"
+    r"presented|presents|complains?|reports?|developed|experiencing|switched|"
+    r"transitioned|rotated|switching|continues?|remains?|on)\b))\s*", re.I)
+
+
+def _adaptive_sentences(answer):
+    """Split into sentences while keeping decimals ('1.3') and terminal '?'."""
+    text = _scrub_answer(answer)
+    out, buf = [], []
+    for i, ch in enumerate(text):
+        if ch == "\n":
+            if buf:
+                out.append("".join(buf).strip())
+                buf = []
             continue
-        eg = _adaptive_trigrams(e)
-        if eg and len(tg & eg) / len(tg | eg) >= 0.62:
+        if ch in ".!?":
+            decimal = (ch == "." and 0 < i < len(text) - 1
+                       and text[i - 1].isdigit() and text[i + 1].isdigit())
+            buf.append(ch)
+            if not decimal:
+                out.append("".join(buf).strip())
+                buf = []
+            continue
+        buf.append(ch)
+    if buf:
+        out.append("".join(buf).strip())
+    return [s for s in out if s]
+
+
+def _adaptive_initials(text):
+    """Acronyms implied by consecutive words of the evidence (e.g. SLE, EDS)."""
+    words = [w for w in re.findall(r"[a-z][a-z0-9]*", (text or "").lower())
+             if len(w) >= 2]
+    out = set()
+    for i in range(len(words)):
+        for j in range(i + 2, min(len(words), i + 4) + 1):
+            acro = "".join(w[0] for w in words[i:j])
+            if len(acro) >= 3:
+                out.add(acro)
+    return out
+
+
+def _adaptive_acronym_grounded(seq, ev_tokens):
+    """Tokens covered by an answer expansion whose initials match an evidence acronym."""
+    grounded = set()
+    n = len(seq)
+    for i in range(n):
+        for j in range(i + 2, min(n, i + 5) + 1):
+            acro = "".join(t[0] for t in seq[i:j])
+            if len(acro) >= 3 and acro in ev_tokens:
+                grounded.update(seq[i:j])
+    return grounded
+
+
+def _zh_grounded(span, evidence):
+    span = re.sub(r"\s+", "", span or "")
+    if len(span) < 2:
+        return True
+    if span in evidence:
+        return True
+    chars = [c for c in span if "\u4e00" <= c <= "\u9fff"]
+    if len(chars) < 2:
+        return True
+    ev_chars = {c for c in evidence if "\u4e00" <= c <= "\u9fff"}
+    if sum(1 for c in set(chars) if c in ev_chars) / len(set(chars)) >= 0.75:
+        return True
+    bigrams = {span[i:i + 2] for i in range(len(span) - 1)
+               if all("\u4e00" <= c <= "\u9fff" for c in span[i:i + 2])}
+    if bigrams:
+        if sum(1 for b in bigrams if b in evidence) / len(bigrams) >= 0.67:
             return True
     return False
 
 
-def _adaptive_claim_conflicts(answer, hits):
-    """Evidence-adaptive sentence-level clinical assertion grounding.
+def _zh_adaptive_missing(clause, evidence):
+    """Extract Chinese clinical entities after assertion cues and check grounding."""
+    missing = []
+    matches = list(_ZH_ASSERT_RX.finditer(clause or ""))
+    for i, m in enumerate(matches):
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(clause)
+        seg = clause[m.end():end]
+        seg = re.split(r"[，,；;。.!?！？\n]", seg)[0].strip()
+        for _ in range(3):
+            changed = False
+            for w in sorted(_ZH_FRAMING, key=len, reverse=True):
+                if seg.startswith(w) and len(seg) > len(w):
+                    seg = seg[len(w):].strip()
+                    changed = True
+                if seg.endswith(w) and len(seg) > len(w):
+                    seg = seg[:-len(w)].strip()
+                    changed = True
+            if not changed:
+                break
+        parts = re.split(r"(?:并且|同时|以及|合并|并发|并|和|与|及|等|的|了|在|是|为)", seg)
+        for part in parts:
+            part = re.sub(r"[\s，,。;；:：()（）]", "", part)
+            for _ in range(2):
+                changed = False
+                for w in sorted(_ZH_FRAMING, key=len, reverse=True):
+                    if part.startswith(w) and len(part) > len(w):
+                        part = part[len(w):]
+                        changed = True
+                    if part.endswith(w) and len(part) > len(w):
+                        part = part[:-len(w)]
+                        changed = True
+                if not changed:
+                    break
+            if len(re.findall(r"[\u4e00-\u9fff]", part)) >= 2:
+                if not _zh_grounded(part, evidence) and part not in missing:
+                    missing.append(part)
+    return missing
 
-    Unlike the curated category checks, this layer does not need the asserted
-    condition/drug to appear in a built-in list.  It extracts assertion-bearing
-    phrases, canonicalises common clinical abbreviations/synonyms, and matches
-    their content tokens against tokens/stems/character-trigrams derived from
-    the cited chunks.  Negative, family-history, hedged and question sentences
-    are left to the precise layers or treated as non-claims.
+
+def _adaptive_clause_missing(clause, ev_tokens, ev_stems, abbreviations):
+    """Return ungrounded clinical content words for one assertive clause."""
+    triggered = bool(_ADAPTIVE_ASSERT_RX.search(clause)
+                     or _ADAPTIVE_EXTRA_PHRASE_RX.search(clause)
+                     or _ADAPTIVE_PASSIVE_CLAIM_RX.search(clause)
+                     or _ADAPTIVE_SUBJECT_RX.search(clause))
+    if not triggered:
+        return []
+    seq = _adaptive_token_sequence(clause, abbreviations)
+    acronym_grounded = _adaptive_acronym_grounded(seq, ev_tokens)
+    missing, seen = [], set()
+
+    def consider(tok):
+        if tok in seen or tok in acronym_grounded:
+            return
+        if _adaptive_grounded(tok, ev_tokens, ev_stems):
+            return
+        seen.add(tok)
+        missing.append(tok)
+
+    for rx in (_ADAPTIVE_PHRASE_RX, _ADAPTIVE_EXTRA_PHRASE_RX,
+               _ADAPTIVE_PASSIVE_CLAIM_RX, _ADAPTIVE_SUBJECT_RX):
+        for m in rx.finditer(clause):
+            for tok in _adaptive_tokens(m.group(1), abbreviations):
+                consider(tok)
+    for m in _ADAPTIVE_PRE_DX_RX.finditer(_adaptive_normalize(clause, abbreviations)):
+        for tok in _adaptive_tokens(m.group(1), abbreviations):
+            consider(tok)
+    for tok in seq:
+        if _ADAPTIVE_CLINICAL_SUFFIX_RX.search(tok) or tok in _ADAPTIVE_SHORT_CLINICAL:
+            consider(tok)
+    return missing
+
+
+def _adaptive_claim_conflicts(answer, hits):
+    """Evidence-adaptive, clause-level clinical assertion grounding.
+
+    Unlike the curated category checks, this layer does not depend on a fixed
+    disease/drug enumeration.  It mines document-local abbreviations from the
+    cited chunks, canonicalises common clinical paraphrases, checks both drug
+    and condition assertions in either word order, and aligns clinical content
+    tokens with the cited text using exact/stem, fuzzy-morphological and
+    character-trigram matching.  Negation, family-history and hedging are
+    evaluated per clause (a negative clause no longer masks a positive claim
+    joined by 'but'/'and'), and question sentences are skipped.  When the cited
+    evidence itself is Chinese, a lightweight Chinese entity check is applied;
+    English-only evidence does not trigger that check, avoiding cross-lingual
+    false positives on faithful translations.
     """
     if not answer or not hits:
         return []
     evidence = "\n".join(deidentify(getattr(h, "text", "") or "")
                          for h in hits or [])
-    ev_tokens = set(_adaptive_tokens(evidence))
-    if not ev_tokens:
+    abbreviations = _mine_abbreviations(evidence)
+    ev_tokens = set(_adaptive_tokens(evidence, abbreviations))
+    ev_tokens.update(_adaptive_initials(_adaptive_normalize(evidence)))
+    evidence_has_zh = len(re.findall(r"[\u4e00-\u9fff]", evidence)) >= 8
+    if not ev_tokens and not evidence_has_zh:
         return []
     ev_stems = {_adaptive_stem(t) for t in ev_tokens}
     conflicts = []
-    for sent in re.split(r"[.!?\n]+", _scrub_answer(answer)):
-        sent = sent.strip()
-        if len(sent) < 8:
+    for sent in _adaptive_sentences(answer):
+        if len(sent) < 8 or sent.rstrip().endswith("?"):
             continue
-        if (is_negative_finding(sent) or _NEG_CTX_RX.search(sent)
-                or _FAMILY_RX.search(sent)):
-            continue
-        if _ADAPTIVE_HEDGE_RX.search(sent) or sent.endswith("?"):
-            continue
-        if not _ADAPTIVE_ASSERT_RX.search(sent):
-            continue
-        missing = []
-        seen = set()
-        for m in _ADAPTIVE_PHRASE_RX.finditer(sent):
-            for tok in _adaptive_tokens(m.group(1)):
-                if tok not in seen and not _adaptive_grounded(tok, ev_tokens, ev_stems):
-                    seen.add(tok)
-                    missing.append(tok)
-        for m in _ADAPTIVE_PRE_DX_RX.finditer(_adaptive_normalize(sent)):
-            for tok in _adaptive_tokens(m.group(1)):
-                if tok not in seen and not _adaptive_grounded(tok, ev_tokens, ev_stems):
-                    seen.add(tok)
-                    missing.append(tok)
-        for tok in _adaptive_tokens(sent):
-            if tok in seen or _adaptive_grounded(tok, ev_tokens, ev_stems):
+        for clause in _ADAPTIVE_CLAUSE_SPLIT_RX.split(sent):
+            clause = clause.strip(" ,;.!?")
+            if len(clause) < 6:
                 continue
-            if _ADAPTIVE_CLINICAL_SUFFIX_RX.search(tok) or tok in _ADAPTIVE_SHORT_CLINICAL:
-                seen.add(tok)
-                missing.append(tok)
-        if missing:
-            conflicts.append({
-                "type": "adaptive_claim",
-                "claim": sent[:160],
-                "missing": sorted(missing)[:6],
-                "evidence": "clinical assertion not grounded in cited chunks",
-            })
+            if (is_negative_finding(clause) or _NEG_CTX_RX.search(clause)
+                    or _FAMILY_RX.search(clause)):
+                continue
+            if _ADAPTIVE_HEDGE_RX.search(clause) or _ZH_HEDGE_RX.search(clause):
+                continue
+            missing = _adaptive_clause_missing(clause, ev_tokens, ev_stems,
+                                               abbreviations)
+            if evidence_has_zh and _ZH_ASSERT_RX.search(clause):
+                for frag in _zh_adaptive_missing(clause, evidence):
+                    if frag not in missing:
+                        missing.append(frag)
+            missing = [tok for i, tok in enumerate(missing) if tok not in missing[:i]]
+            if missing:
+                conflicts.append({
+                    "type": "adaptive_claim",
+                    "claim": clause[:160],
+                    "missing": sorted(missing)[:6],
+                    "evidence": "clinical assertion not grounded in cited chunks",
+                })
     return conflicts
 
 

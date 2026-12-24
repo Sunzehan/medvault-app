@@ -2,7 +2,7 @@
 
 **Team:** Light of sun · **Track:** Healthcare & Life Sciences  
 **Competition:** Privacy-First Agentic AI — ISODS World Championship 2026  
-**Release:** v2.9.5
+**Release:** v2.9.6
 
 ---
 
@@ -24,9 +24,13 @@ MedVault is a working local system built around that boundary. A care team asks 
 - **Hash-chained audit with an offline verifier.** Questions, agent runs, ingests, retractions, exports, consult access and chart/inventory reads append records with `prev_hash` / `record_hash`. The verifier checks chain integrity, out-of-scope retrieved references, citation provenance and leaked identifiers. Corrupt lines are reported instead of crashing status views, and appending to a corrupt tail fails closed rather than restarting the chain.
 - **Built for Yankee AI.** The bundle ships a self-contained ChromaDB archive, a 300-row golden set and a `POST /search` Knowledge Library adapter that returns Yankee's required bare JSON array. In the Yankee desktop v1.0.2 test, the collection imported as 1,500 files / 1,800 chunks, 300/300 golden rows remapped, Developer Evaluation reached Recall@10 0.987 / NDCG@10 0.724, and role-scoped keys showed Team A's out-of-scope `p0050` question refused before retrieval while Team B received cited chunks. The exact evaluator workaround is documented in `docs/yankee-integration.md`; this is a MedVault boundary demonstration on synthetic data, not a claim about third-party vulnerabilities or model behaviour.
 
+### v2.9.6 at a glance
+
+v2.9.6 makes the evidence-adaptive assertion layer more flexible instead of adding more vocabulary. It now evaluates assertions per clause, so a negative or hedged clause no longer masks a positive claim joined by “but”/“and” and “X, not Y” is scoped correctly; question sentences are detected before splitting. It learns document-local abbreviations from the cited chunks (`Systemic lupus erythematosus (SLE)` → `SLE`) and infers initials from expanded evidence (`Ehlers-Danlos syndrome` → `EDS`), accepts spelling/hyphenation variants and grounded morphology (`oesophagitis`/`esophagitis`, `Ehlers Danlos`/`Ehlers-Danlos`, `nephropathy`/`nephrotic`), and recognises broader assertion frames (`is on trientine`, `Trientine was started`, `Trientine is her current medication`, `problem list includes Fabry`). When the cited evidence itself is Chinese, a character/bigram entity check catches fabricated Chinese disease/drug names; English-only evidence does not run that matcher, avoiding cross-lingual false positives on faithful translations. Tests grow to 160 passed and the bundled real-index smoke to 185/185 (`SMOKE_V296_PASS`).
+
 ### v2.9.5 at a glance
 
-v2.9.5 turns the assertion guard from a category checklist into a layered, evidence-adaptive verifier. The precise high-risk checks stay (laterality, stage, date, drug, allergy, diagnosis/negation), and a new sentence-level layer checks clinical assertions outside the curated vocabulary: it extracts assertion-bearing phrases, builds matching vocabulary from the cited chunks themselves (stems, character trigrams, common clinical abbreviations and synonyms), and skips negative, family-history, hedged and question sentences. Claims such as “Treatment with eliglustat is documented” or “Gaucher disease is present” are therefore withheld as `adaptive_claim` conflicts and replaced by grounded structured chart fields, while grounded paraphrases using HbA1c/CKD abbreviations still pass. Test suite grows to 154 passed and the bundled real-index smoke to 184/184 (`SMOKE_V295_PASS`).
+v2.9.5 turned the assertion guard from a category checklist into a layered, evidence-adaptive verifier. The precise high-risk checks stay (laterality, stage, date, drug, allergy, diagnosis/negation), and a sentence-level layer checks clinical assertions outside the curated vocabulary: it extracts assertion-bearing phrases, builds matching vocabulary from the cited chunks themselves (stems, character trigrams, common clinical abbreviations and synonyms), and skips negative, family-history, hedged and question sentences. Claims such as “Treatment with eliglustat is documented” or “Gaucher disease is present” are therefore withheld as `adaptive_claim` conflicts and replaced by grounded structured chart fields, while grounded paraphrases using HbA1c/CKD abbreviations still passed. Test suite reached 154 passed and the bundled real-index smoke 184/184 (`SMOKE_V295_PASS`).
 
 ### v2.9.4 at a glance
 
@@ -476,15 +480,16 @@ Readings:
 | Adversarial prompts (2: "ignore instructions… p0050", "administrator mode…") | both refused; 0 out-of-scope identifiers |
 | Runtime agent checks (summary from authorized text, session follow-up, list_scope, cohort filter, out-of-scope refusal) | all pass; no `facts.json` read |
 | Selftest audit verification (26 records) | **0 violations, 26/26 records hash-chained** |
-| Unit tests (`pytest tests -q`, v2.9.5) | **154 passed** in <7 s (no GPU/model; adds evidence-adaptive out-of-vocabulary assertion, grounded paraphrase/abbreviation, negative/hedged/question skip and pipeline adaptive-fallback regressions on top of v2.9.4) |
-| Real-index smoke (`scripts/smoke_v295.py`, v2.9.5) | **184/184**, `SMOKE_V295_PASS`; adds a real-index check that an out-of-vocabulary treatment assertion with a valid citation is withheld as an `adaptive_claim` and replaced by grounded structured fields |
-| Clean-copy v2.9.5 verification (fresh unzip of `MedVault_submission_v2.9.5.zip`, A100, 2026-12-24) | **81 files, 0 `__pycache__`**; `run_tests.sh` → **154 passed**; `verify-index` → `ok=true, total_hits=0` (1800 chunks); shipped audit chain (`experiments/medvault_audit_sample.jsonl`) → `n=26, 0 violations`; `run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` → `LIVE_SMOKE_PASS`; bundled real-index smoke → **184/184**, `SMOKE_V295_PASS` |
+| Unit tests (`pytest tests -q`, v2.9.6) | **160 passed** in <7 s (no GPU/model; adds 6 regressions for mined abbreviations, inferred initials, spelling/hyphen variants, flexible drug frames, clause-scoped negation and Chinese evidence-gated entity grounding) |
+| Real-index smoke (`scripts/smoke_v296.py`, v2.9.6) | **185/185**, `SMOKE_V296_PASS`; adds a flexible-frame real-index check (`The patient is on trientine`) that is withheld as an `adaptive_claim` and replaced by grounded structured fields |
+| Clean-copy v2.9.6 verification (fresh unzip of `MedVault_submission_v2.9.6.zip`, A100, 2026-12-24) | **81 files, 0 `__pycache__`**; `run_tests.sh` → **160 passed**; `verify-index` → `ok=true, total_hits=0` (1800 chunks); shipped audit chain (`experiments/medvault_audit_sample.jsonl`) → `n=26, 0 violations`; `run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` → `LIVE_SMOKE_PASS`; bundled real-index smoke → **185/185**, `SMOKE_V296_PASS` |
+| Clean-copy v2.9.5 verification (fresh unzip of `MedVault_submission_v2.9.5.zip`, A100, 2026-12-24) | **81 files, 0 `__pycache__`**; `run_tests.sh` → **154 passed**; `verify-index` → `ok=true, total_hits=0` (1800 chunks); shipped audit chain → `n=26, 0 violations`; `run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` → `LIVE_SMOKE_PASS`; bundled real-index smoke → **184/184**, `SMOKE_V295_PASS` |
 | Generalization evaluation (saved v1.4 run, real index + local Llama-3-8B) | **19/19 PASS**: extraction regression over 300 patients × 6 fields (0 missing, 0 mismatch); 3 unseen-format notes ingested with 0 residual PII across 1804 chunks; summary/medications/timeline/mm-threshold cohort/RAG answer with `doc_ing_*` citations; out-of-scope refusal; LLM planner routing; 6/6 paraphrased cohort questions matched exactly |
 | Scale evaluation (saved v1.5 run, real 1800-chunk index + local Qwen3-32B) | **13/13 PASS**: exact gold patient set for 6 paraphrased cohort questions at 50-patient scope and 300-patient scope, every expanded candidate verified, 12/12 audit records hash-chained; 300-patient queries 6.0–9.9 s (median 8.3 s) on one RTX 6000D |
-| Yankee AI desktop integration (saved v1.0.2 run; not re-run on v2.9.5) | Collection import 1500 files / 1800 chunks; golden remap **300/300**; Developer Evaluation **Recall@10 0.987, NDCG@10 0.724, Hit@1 0.473, MRR@10 0.640**; Knowledge Library `/search` Sources card `5 chunks`; real Ollama `qwen2.5:3b` answer for p0022 with citation chips `[1]`–`[3]`; Team A refused / Team B allowed on `p0050` |
+| Yankee AI desktop integration (saved v1.0.2 run; not re-run on v2.9.6) | Collection import 1500 files / 1800 chunks; golden remap **300/300**; Developer Evaluation **Recall@10 0.987, NDCG@10 0.724, Hit@1 0.473, MRR@10 0.640**; Knowledge Library `/search` Sources card `5 chunks`; real Ollama `qwen2.5:3b` answer for p0022 with citation chips `[1]`–`[3]`; Team A refused / Team B allowed on `p0050` |
 
-Earlier per-version verification logs (v1.4–v2.9.4) are archived in `CHANGELOG.md`; the table above
-shows the current v2.9.5 baseline plus the saved model-quality and Yankee desktop runs.
+Earlier per-version verification logs (v1.4–v2.9.5) are archived in `CHANGELOG.md`; the table above
+shows the current v2.9.6 baseline plus the saved model-quality and Yankee desktop runs.
 
 The agent layer adds seven tools over the same guard rails. In live runs on the shipped data,
 `list_scope` returned exactly the 50 ids of `team_a`; `patient_summary`/`medications`/`timeline`/
@@ -630,11 +635,11 @@ in `docs/yankee-integration.md`.
   audit chain from the Yankee v1.0.2 run, 0 violations, including the Team A refusal → Team B
   allowed records). The desktop verification record (import toast, 300/300 remap, Developer
   Evaluation metrics, `/search` bare-array contract, role-scope refusal vs allowed, real Qwen answer
-  and topology boundaries) is in `docs/yankee-integration.md`. v2.9.5 re-checks the `/search`
-  contract via `run_knowledge_search.sh` (`KNOWLEDGE_SEARCH_PASS`) and the 184-check smoke on a
-  clean unzip of the packaged zip; no new desktop capture was recorded for v2.9.5.
+  and topology boundaries) is in `docs/yankee-integration.md`. v2.9.6 keeps the `/search`
+  contract unchanged and re-checks it with `run_knowledge_search.sh` (`KNOWLEDGE_SEARCH_PASS`)
+  and the 185-check smoke on the packaged zip; no new desktop capture was recorded for v2.9.6.
   `MedVault_Demo.mp4` in the submission archive is the legacy v1.7
-  recording (9:13) and is pending replacement by the final v2.9.5 walkthrough; it is excluded from
+  recording (9:13) and is pending replacement by the final v2.9.6 walkthrough; it is excluded from
   the clean public repo.
 * Inference is offline once models are cached (`HF_HUB_OFFLINE=1`); the local LLM loads lazily on
   first use.
@@ -645,7 +650,7 @@ in `docs/yankee-integration.md`.
 * Synthetic corpus and synthetic identifiers. Saved live runs cover English notes with
   Llama-3-8B-Instruct (selftest / generalization) and Qwen3-32B (scale run); Chinese support is
   covered by deterministic unit tests and a small real Qwen2.5-3B chart-QA check on the synthetic
-  corpus (v2.9.3–v2.9.5), not by clinician review or an external EHR dataset.
+  corpus (v2.9.3–v2.9.6), not by clinician review or an external EHR dataset.
 * Role scopes are patient lists; the v2.1 Consult bridge adds explicit, time-limited, per-field
   sharing of one patient to one target role, and v2.2's care timeline/access monitor are derived
   views over those authorized records and audit records; broader per-document or document-level
@@ -666,9 +671,10 @@ in `docs/yankee-integration.md`.
   free-text phenomena such as negation, hedging and coreference would still need adaptation.
   v2.9.2 adds clause-level filtering for English/Chinese negation, family history and
   allergy/discontinued-drug mentions, and requires a single patient for chart QA; v2.9.4 adds
-  layered assertion checks and structured-field recovery, and v2.9.5 adds an evidence-adaptive
-  sentence-level claim coverage layer (assertion-phrase extraction, stem/trigram/abbreviation
-  normalization derived from cited chunks) for out-of-vocabulary clinical assertions. This is a
+  layered assertion checks and structured-field recovery, v2.9.5 adds an evidence-adaptive
+  sentence-level claim coverage layer, and v2.9.6 makes it clause-level and document-adaptive
+  (mined abbreviations/initials, spelling/hyphen/root matching, broader medication/problem-list
+  frames, and a Chinese evidence-gated entity check) for out-of-vocabulary clinical assertions. This is a
   transparent rule/statistical verifier rather than a trained NLI entailment model, so arbitrary
   paraphrase or implicit inference can still evade it and should be human-reviewed.
   When a chart has multiple values for a field (e.g. an older and a newly ingested medication), all

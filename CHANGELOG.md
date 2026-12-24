@@ -4,7 +4,39 @@ This file preserves the detailed release-by-release notes and verification log f
 
 ---
 
-# v2.9.5 (current)
+# v2.9.6 (current)
+
+- **Clause-level, evidence-adaptive assertion checking.** The adaptive layer now splits
+  sentences into clauses so negation/hedging in one clause no longer masks an assertion in
+  another (`The patient has no allergies, but has Gaucher disease`; `X, not Y`). Question
+  sentences are detected before splitting (`Does the patient have Gaucher disease?`).
+- **Document-derived vocabulary.** Mines `Full Term (ACRO)` / `ACRO (Full Term)` definitions
+  and inherent initials from the cited chunks (`Systemic lupus erythematosus (SLE)` ↔ `SLE`,
+  `Ehlers-Danlos syndrome` → `EDS`), normalises hyphen/space variants, adds fuzzy spelling and
+  shared clinical-root matching, and accepts grounded modifiers (`new-onset`, `upper lobe`).
+- **Broader assertion frames.** Recognises passive orders (`Trientine was started`),
+  subject-first medication statements (`Trientine is her current medication`), `is on`,
+  `switched/transitioned to`, regimen contents and `problem list includes Fabry`, and catches
+  unknown drug names that lack a known drug suffix.
+- **Chinese evidence-gated entity check.** When the cited evidence itself contains Chinese,
+  entities after Chinese assertion cues (`患有…`, `服用…`) are checked by character/bigram
+  coverage; English-only evidence does not run this matcher, avoiding cross-lingual false
+  positives on faithful translations.
+- **Tests and validation:** 6 new regressions (**160 passed**, A100 in place);
+  `scripts/smoke_v296.py` (renamed from v295) adds a flexible-frame real-index check
+  (`The patient is on trientine`) and reaches **185/185**, `SMOKE_V296_PASS`. Clean-copy
+  verification of the packaged `MedVault_submission_v2.9.6.zip` (A100, 2026-12-24, 81 files,
+  0 `__pycache__`): `run_tests.sh` → **160 passed**; `verify-index` → `ok=true, total_hits=0`
+  (1800 chunks); shipped audit sample → `n=26, 0 violations`; `run_knowledge_search.sh` →
+  `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` → `LIVE_SMOKE_PASS`; `scripts/smoke_v296.py`
+  → **185/185**, `SMOKE_V296_PASS`. The service on port 8768 was restarted from v2.9.5 to
+  v2.9.6 (PID 2976918) and passed the same live Qwen2.5-3B p0022 probe (grounded
+  diagnosis/side/medication; HbA1c restored from structured fields; Chinese question answered;
+  broad summary withheld by numeric grounding).
+
+---
+
+# v2.9.5
 
 - **Evidence-adaptive clinical assertion layer.** `guard.clinical_conflicts()` now augments
   the precise structured checks with `_adaptive_claim_conflicts()`: it inspects

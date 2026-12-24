@@ -680,7 +680,7 @@ def test_rest_knowledge_endpoint_bearer_and_role_header(tmp_path):
     client = TestClient(create_app(engine, MedVaultAgent(engine, facts=FACTS),
                                    knowledge_keys={"secret-a": "team_a"}))
     h = client.get("/health").json()
-    assert h["version"] == "2.9.5" and h["knowledge_library"]["endpoint"] == "/search"
+    assert h["version"] == "2.9.6" and h["knowledge_library"]["endpoint"] == "/search"
     assert {"dense", "hybrid", "bm25"} <= set(h["retrieval_modes"])
     payload = {"query": "What is the diagnosis for patient p0001?", "top_k": 2}
     assert client.post("/search", json=payload).status_code == 403
@@ -888,7 +888,7 @@ def test_rest_role_key_auth_session_and_ingest(tmp_path):
         role_keys={"secret-a": "team_a", "secret-b": "team_b"},
         operator_keys={"op-secret": "auditor"}))
     h = client.get("/health").json()
-    assert h["version"] == "2.9.5" and h["auth_required"] is True
+    assert h["version"] == "2.9.6" and h["auth_required"] is True
     assert h["role_auth"] is True
     assert h["operator_auth"] is True
     assert client.get("/auth/me", headers={"Authorization": "Bearer wrong"}).status_code == 403
@@ -1529,7 +1529,7 @@ def test_rest_audit_filters_console_details_and_privacy_status(tmp_path):
         "endpoint": "agent", "limit": 100}).json()["n_matched"] >= 1
 
     ps = client.get("/privacy/status").json()
-    assert ps["version"] == "2.9.5"
+    assert ps["version"] == "2.9.6"
     ac = ps["access_control"]
     assert ac["mode"] == "role_header"
     assert {r["role"] for r in ac["bound_roles"]} == {"team_a", "team_b"}
@@ -3146,7 +3146,7 @@ def test_patient_notes_inventory_and_request_body_limit(tmp_path):
                                     role_keys={"ka": "team_a"},
                                     max_body_bytes=800))
     lh = limited.get("/health").json()
-    assert lh["version"] == "2.9.5" and lh["limits"]["max_body_bytes"] == 800
+    assert lh["version"] == "2.9.6" and lh["limits"]["max_body_bytes"] == 800
     big = limited.post("/ask", headers=ha, json={
         "role": "team_a", "question": "x" * 1200})
     assert big.status_code == 413 and "too large" in big.json()["detail"]
@@ -3326,7 +3326,7 @@ def test_operator_only_auth_fails_closed_for_role_endpoints(tmp_path):
     ho = {"Authorization": "Bearer op"}
 
     h = client.get("/health").json()
-    assert h["version"] == "2.9.5"
+    assert h["version"] == "2.9.6"
     assert h["auth_required"] is True
     assert h["role_auth"] is False and h["operator_auth"] is True
 
@@ -3376,7 +3376,7 @@ def test_operator_only_auth_fails_closed_for_role_endpoints(tmp_path):
     ps = client.get("/privacy/status", headers=ho)
     assert ps.status_code == 200
     psj = ps.json()
-    assert psj["version"] == "2.9.5"
+    assert psj["version"] == "2.9.6"
     ac = psj["access_control"]
     assert ac["mode"] == "operator_keys" and ac["operator_keys"] == 1
     assert ac["scope"] == "operator"
@@ -4505,3 +4505,82 @@ def test_pipeline_adaptive_claim_conflict_falls_back_to_grounded_fields(tmp_path
     assert "eliglustat" not in rec["answer"].lower()
     types = {c["type"] for c in rec["guard"]["clinical_conflicts"]}
     assert "adaptive_claim" in types
+
+
+# ---------------------------------------- v2.9.6 flexible adaptive layer
+
+def test_guard_adaptive_accepts_mined_abbreviation_and_spelling_variant():
+    note = ("Discharge summary. Systemic lupus erythematosus (SLE). "
+            "Esophagitis. Medications: hydroxychloroquine.")
+    hits = [Hit("doc_x__0", "doc_x", "p0001", note)]
+    abbreviated = guard.clinical_conflicts(
+        "The patient has SLE and takes hydroxychloroquine [doc_x__0].", hits)
+    assert not any(c["type"] == "adaptive_claim" for c in abbreviated)
+    expanded = guard.clinical_conflicts(
+        "The patient has systemic lupus erythematosus and oesophagitis "
+        "[doc_x__0].", hits)
+    assert not any(c["type"] == "adaptive_claim" for c in expanded)
+
+
+def test_guard_adaptive_accepts_initials_expansion_when_evidence_uses_acronym():
+    hits = [Hit("doc_x__0", "doc_x", "p0001", "Discharge summary. SLE.")]
+    res = guard.clinical_conflicts(
+        "The patient has systemic lupus erythematosus [doc_x__0].", hits)
+    assert not any(c["type"] == "adaptive_claim" for c in res)
+
+
+def test_guard_adaptive_infers_initials_from_expanded_evidence():
+    hits = [Hit("doc_x__0", "doc_x", "p0001",
+                "Discharge summary. Ehlers-Danlos syndrome.")]
+    res = guard.clinical_conflicts(
+        "The patient was diagnosed with EDS [doc_x__0].", hits)
+    assert not any(c["type"] == "adaptive_claim" for c in res)
+
+
+def test_guard_adaptive_accepts_hyphen_space_and_grounded_modifiers():
+    note = "Discharge summary. Ehlers-Danlos syndrome. Esophagitis."
+    hits = [Hit("doc_x__0", "doc_x", "p0001", note)]
+    res = guard.clinical_conflicts(
+        "The patient has Ehlers Danlos syndrome and a new-onset oesophagitis "
+        "[doc_x__0].", hits)
+    assert not any(c["type"] == "adaptive_claim" for c in res)
+
+
+def test_guard_adaptive_catches_novel_drug_frames_and_clause_scope():
+    hits = [Hit("doc_0001_0__0", "doc_0001_0", "p0001", CHUNK_1)]
+    cases = [
+        ("The patient is on trientine [doc_0001_0__0].", "trientine"),
+        ("Trientine was started [doc_0001_0__0].", "trientine"),
+        ("Trientine is her current medication [doc_0001_0__0].", "trientine"),
+        ("The patient has no allergies, but has Gaucher disease "
+         "[doc_0001_0__0].", "gaucher"),
+        ("The patient has Gaucher disease, not diabetes "
+         "[doc_0001_0__0].", "gaucher"),
+        ("The patient's problem list includes Fabry [doc_0001_0__0].", "fabry"),
+    ]
+    for answer, expected in cases:
+        res = guard.clinical_conflicts(answer, hits)
+        adaptive = [c for c in res if c["type"] == "adaptive_claim"]
+        assert adaptive, answer
+        assert any(expected in c.get("missing", []) for c in adaptive), adaptive
+    q = guard.clinical_conflicts("Does the patient have Gaucher disease?", hits)
+    assert not any(c["type"] == "adaptive_claim" for c in q)
+
+
+def test_guard_adaptive_chinese_entities_only_with_chinese_evidence():
+    note = "出院小结：患者诊断为戈谢病，服用艾格司他治疗。"
+    hits = [Hit("doc_zh__0", "doc_zh", "p0001", note)]
+    grounded = guard.clinical_conflicts(
+        "患者患有戈谢病并服用艾格司他。", hits)
+    assert not any(c["type"] == "adaptive_claim" for c in grounded)
+    fabricated = guard.clinical_conflicts(
+        "患者患有威尔逊病并服用青霉胺。", hits)
+    adaptive = [c for c in fabricated if c["type"] == "adaptive_claim"]
+    assert adaptive
+    missing = adaptive[0]["missing"]
+    assert any(term in missing for term in ("威尔逊病", "青霉胺"))
+    # English-only evidence must not trigger the Chinese entity matcher on a
+    # faithful Chinese translation.
+    en_hits = [Hit("doc_0001_0__0", "doc_0001_0", "p0001", CHUNK_1)]
+    cross = guard.clinical_conflicts("患者患有戈谢病。", en_hits)
+    assert not any(c["type"] == "adaptive_claim" for c in cross)

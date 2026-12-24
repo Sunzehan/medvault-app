@@ -24,7 +24,7 @@ from medvault.roles import load_roles
 from medvault.server import create_app
 
 WORK = Path(os.environ.get("MEDVAULT_SMOKE_WORK")
-            or tempfile.mkdtemp(prefix="medvault_smoke_v295_"))
+            or tempfile.mkdtemp(prefix="medvault_smoke_v296_"))
 WORK.mkdir(parents=True, exist_ok=True)
 INDEX = WORK / "index"
 if INDEX.exists():
@@ -73,7 +73,7 @@ def check(name, cond, detail=""):
 
 
 h = c.get("/health").json()
-check("health v2.9.5", h.get("version") == "2.9.5", str(h.get("version")))
+check("health v2.9.6", h.get("version") == "2.9.6", str(h.get("version")))
 check("health secure defaults", h.get("auth_required") is True and h.get("role_auth") is True
       and h.get("operator_auth") is True
       and h.get("session_persistence") is True
@@ -422,7 +422,7 @@ check("audit anchor match", av2.get("ok") is True)
 av3 = c.get("/audit/verify", params={"expected_head": "0" * 64}, headers=ho).json()
 check("audit anchor mismatch detected", av3.get("ok") is False and any(x.get("kind") == "audit_head_mismatch" for x in av3.get("violations", [])))
 ps = c.get("/privacy/status", headers=ha).json()
-check("privacy/status role-scoped", ps.get("version") == "2.9.5"
+check("privacy/status role-scoped", ps.get("version") == "2.9.6"
       and ps.get("index_stats_scope") == "role"
       and ps.get("access_control", {}).get("mode") == "role_keys"
       and ps.get("access_control", {}).get("operator_keys") == 1
@@ -435,7 +435,7 @@ check("privacy/status role-scoped", ps.get("version") == "2.9.5"
       and ps.get("consults", {}).get("persistent") is True,
       json.dumps({"ops": ps.get("operations"), "consults": ps.get("consults")}))
 psop = c.get("/privacy/status", headers=ho).json()
-check("privacy/status operator operations", psop.get("version") == "2.9.5"
+check("privacy/status operator operations", psop.get("version") == "2.9.6"
       and psop.get("index_stats_scope") == "global"
       and psop.get("viewer", {}).get("mode") == "operator"
       and "operations" in psop
@@ -838,7 +838,7 @@ check("index_meta persists live doc high-water",
 # operator keys still unlock audit/privacy views and UI login coherence.
 op_only = TestClient(create_app(engine, agent, operator_keys={"op-only": "auditor"}))
 h_oo = op_only.get("/health").json()
-check("v2.8 operator-only health flags", h_oo.get("version") == "2.9.5"
+check("v2.8 operator-only health flags", h_oo.get("version") == "2.9.6"
       and h_oo.get("auth_required") is True and h_oo.get("role_auth") is False
       and h_oo.get("operator_auth") is True,
       json.dumps({"auth_required": h_oo.get("auth_required"),
@@ -898,7 +898,7 @@ kn_only = TestClient(create_app(engine, agent,
                                 knowledge_keys={"kn-only": "team_a"},
                                 allow_role_header=True))
 h_kn = kn_only.get("/health").json()
-check("v2.9.2 knowledge-only health flags", h_kn.get("version") == "2.9.5"
+check("v2.9.2 knowledge-only health flags", h_kn.get("version") == "2.9.6"
       and h_kn.get("auth_required") is True and h_kn.get("role_auth") is False
       and h_kn.get("operator_auth") is False and h_kn.get("knowledge_auth") is True
       and h_kn.get("knowledge_library", {}).get("role_header_allowed") is False,
@@ -1037,7 +1037,7 @@ check("v2.9.4 UI assertion + structured-recovery badges",
 
 
 class AdaptiveClaimLLM:
-    name = "adaptive-claim-v295"
+    name = "adaptive-claim-v296"
 
     def chat(self, system, user, max_new_tokens=220):
         return "Treatment with eliglustat is documented [doc_0022_0__0]."
@@ -1051,7 +1051,7 @@ engine.llm = _old_llm
 avf = avr.json()
 _adaptive = [x for x in (avf.get("guard", {}).get("clinical_conflicts") or [])
              if x.get("type") == "adaptive_claim"]
-check("v2.9.5 evidence-adaptive out-of-vocabulary assertion withheld",
+check("v2.9.6 evidence-adaptive out-of-vocabulary assertion withheld",
       avr.status_code == 200 and avf.get("assertion_fallback") is True
       and avf.get("generation_backend") == "deterministic_extractive"
       and any("eliglustat" in (x.get("missing") or []) for x in _adaptive)
@@ -1061,6 +1061,32 @@ check("v2.9.5 evidence-adaptive out-of-vocabulary assertion withheld",
       f"status={avr.status_code} fallback={avf.get('assertion_fallback')} "
       f"conflicts={[x.get('type') for x in avf.get('guard', {}).get('clinical_conflicts') or []]}")
 
+
+class FlexibleAdaptiveLLM:
+    name = "adaptive-flex-v296"
+
+    def chat(self, system, user, max_new_tokens=220):
+        return "The patient is on trientine [doc_0022_0__0]."
+
+
+engine.llm = FlexibleAdaptiveLLM()
+fvr = c.post("/ask", headers=ha,
+             json={"role": "team_a",
+                   "question": "What is the diagnosis for patient p0022?"})
+engine.llm = _old_llm
+fvf = fvr.json()
+_flex = [x for x in (fvf.get("guard", {}).get("clinical_conflicts") or [])
+         if x.get("type") == "adaptive_claim"]
+check("v2.9.6 flexible medication frame withheld as adaptive_claim",
+      fvr.status_code == 200 and fvf.get("assertion_fallback") is True
+      and fvf.get("generation_backend") == "deterministic_extractive"
+      and any("trientine" in (x.get("missing") or []) for x in _flex)
+      and "trientine" not in fvf.get("answer", "").lower()
+      and "carcinoma" in fvf.get("answer", "").lower()
+      and bool(fvf.get("citations")),
+      f"status={fvr.status_code} fallback={fvf.get('assertion_fallback')} "
+      f"conflicts={[x.get('type') for x in fvf.get('guard', {}).get('clinical_conflicts') or []]}")
+
 av_final = c.get("/audit/verify", headers=ho).json()
 check("v2.9.2 audit chain valid", av_final.get("ok") is True and av_final.get("violations") == [],
       f"n={av_final.get('n')} violations={av_final.get('violations')}")
@@ -1068,5 +1094,5 @@ check("v2.9.2 audit chain valid", av_final.get("ok") is True and av_final.get("v
 print("SUMMARY", sum(1 for _, ok, _ in checks if ok), "/", len(checks))
 if not all(ok for _, ok, _ in checks):
     raise SystemExit(1)
-print("SMOKE_V295_PASS")
+print("SMOKE_V296_PASS")
 print("WORK", WORK)

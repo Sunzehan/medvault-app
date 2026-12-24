@@ -2,7 +2,7 @@
 
 **Team:** Light of sun · **Track:** Healthcare & Life Sciences  
 **Competition:** Privacy-First Agentic AI — ISODS World Championship 2026  
-**Release:** v2.9.5 · **Public repository:** https://github.com/Sunzehan/medvault-app  
+**Release:** v2.9.6 · **Public repository:** https://github.com/Sunzehan/medvault-app  
 **Canonical source:** this `submission/` directory
 
 MedVault lets a care team ask questions over clinical notes and inspect the evidence, while the notes and the model stay inside the institution. Every query is scoped to the caller's patients inside the vector-store query itself, identifiers are removed before indexing, chart reads and exports leave an auditable trail, and a hash-chained audit log can be verified offline.
@@ -16,7 +16,7 @@ It is a working local product, not a slide deck: a FastAPI service, a self-conta
 ```bash
 python3 -m venv .venv && . .venv/bin/activate  # Windows: py -3 -m venv .venv; .venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip && python -m pip install -r requirements.txt
-python -m pytest tests -q                        # 154 passed, no GPU or model needed
+python -m pytest tests -q                        # 160 passed, no GPU or model needed
 ```
 
 Verified with Python 3.13.15 on Linux (A100). The shell wrappers in `scripts/` are bash; on Windows run them from Git Bash or WSL, or use the direct `python -m ...` commands. For an isolated install, `scripts/setup.sh` creates `.venv` and installs `requirements.txt`.
@@ -34,13 +34,13 @@ Verified with Python 3.13.15 on Linux (A100). The shell wrappers in `scripts/` a
 
 ```bash
 # 1) deterministic tests — no GPU, no model download (≈5 s)
-python -m pytest tests -q                         # 154 passed
+python -m pytest tests -q                         # 160 passed
 
 # 2) prove the shipped index has no residual synthetic identifiers
 python -m medvault verify-index --data data_v2 --index index
 
-# 3) real-index endpoint smoke (184 checks; uses a scratch copy of index/)
-PYTHONPATH=. python scripts/smoke_v295.py         # SMOKE_V295_PASS
+# 3) real-index endpoint smoke (185 checks; uses a scratch copy of index/)
+PYTHONPATH=. python scripts/smoke_v296.py         # SMOKE_V296_PASS
 
 # 4) start the API + six-workspace UI with role and operator auth enabled
 MEDVAULT_ROLE_KEYS='{"demo-a":"team_a","demo-b":"team_b"}' \
@@ -60,9 +60,16 @@ Suggested live sequence for a reviewer:
 
 The local UI defaults to a key-less demo mode **only when no key maps are configured** and binds to `127.0.0.1`. Once any of `MEDVAULT_ROLE_KEYS`, `MEDVAULT_OPERATOR_KEYS` or `MEDVAULT_KNOWLEDGE_KEYS` is set, role endpoints fail closed without a valid role key; operator keys unlock audit/privacy views but never clinical endpoints, and knowledge keys authorize only `POST /search`.
 
+## v2.9.6 changes
+
+- **More flexible evidence-adaptive assertion checking.** The v2.9.5 sentence-level layer now works at clause granularity, learns document-local abbreviations from the cited chunks (`Systemic lupus erythematosus (SLE)` → `SLE`, and initials inferred from expanded evidence), and accepts spelling/hyphenation variants and grounded morphological paraphrases (`oesophagitis`/`esophagitis`, `nephropathy`/`nephrotic`, `Ehlers Danlos`/`Ehlers-Danlos`) while keeping the out-of-vocabulary checks. A negative or hedged clause no longer masks a positive claim joined by `but`/`and`, and `, not X` is scoped correctly.
+- **Broader assertion coverage without a fixed lexicon.** New frames catch medications stated as `is on trientine`, `Trientine was started`, `Trientine is her current medication`, `problem list includes Fabry`, passive/regimen/problem-list assertions, and unknown drug names that do not match a drug suffix. Question sentences are detected before splitting (so `Does the patient have Gaucher disease?` is not misclassified), and evidence-derived initials make acronyms such as `EDS`/`SLE` ground against expanded note text.
+- **Chinese clinical-entity check only when the cited evidence itself is Chinese.** Chinese notes get a lightweight character/bigram grounding check for entities after Chinese assertion cues (`患有…`, `服用…`), catching fabricated Chinese disease/drug names; English-only evidence does not run that matcher, avoiding cross-lingual false positives on faithful translations.
+- **Tests and smoke:** 6 new regressions (**160 passed**); `scripts/smoke_v296.py` adds a flexible-frame real-index check (`The patient is on trientine`) and reaches **185/185**, `SMOKE_V296_PASS`.
+
 ## v2.9.5 changes
 
-- **Adaptive clinical-assertion grounding.** The guard is now layered: precise checks for laterality, stage, date, drug, allergy and diagnosis/negation still catch high-risk structured contradictions, while a new evidence-adaptive sentence-level layer checks clinical assertions that fall outside the curated vocabulary. It builds matching tokens from the cited chunks themselves (stems, character trigrams, common clinical abbreviations and synonyms), extracts assertion-bearing phrases, and ignores negative, family-history, hedged and question sentences. A fabricated out-of-vocabulary assertion such as “Treatment with eliglustat is documented [doc_…]” is withheld with an `adaptive_claim` conflict and `assertion_fallback: true`.
+- **Adaptive clinical-assertion grounding.** The guard was made layered: precise checks for laterality, stage, date, drug, allergy and diagnosis/negation still catch high-risk structured contradictions, while an evidence-adaptive sentence-level layer checks clinical assertions that fall outside the curated vocabulary. It builds matching tokens from the cited chunks themselves (stems, character trigrams, common clinical abbreviations and synonyms), extracts assertion-bearing phrases, and ignores negative, family-history, hedged and question sentences. A fabricated out-of-vocabulary assertion such as “Treatment with eliglustat is documented [doc_…]” is withheld with an `adaptive_claim` conflict and `assertion_fallback: true`.
 - **Out-of-vocabulary coverage without hallucination risk.** For example, rare disease/treatment phrasing such as “Gaucher disease is present”, “Treatment with eliglustat is documented”, or “Ehlers-Danlos syndrome / ivacaftor” is checked against the cited record rather than requiring the condition or drug to appear in a built-in list; grounded paraphrases using explicit abbreviations such as HbA1c and CKD still pass.
 - **Tests and smoke:** 4 new regressions (**154 passed**); `scripts/smoke_v295.py` adds a real-index check that an adaptive out-of-vocabulary claim is withheld and replaced by grounded structured fields (**184/184**, `SMOKE_V295_PASS`).
 
@@ -120,12 +127,14 @@ The local UI defaults to a key-less demo mode **only when no key maps are config
 
 | Check | Result |
 |---|---|
-| `pytest tests -q` (A100, v2.9.5) | **154 passed** (no GPU or model; adds evidence-adaptive out-of-vocabulary assertion, grounded paraphrase/abbreviation, negative/hedged/question skip and pipeline adaptive-fallback regressions on top of v2.9.4) |
-| Real-index smoke `scripts/smoke_v295.py` | **184 / 184**, `SMOKE_V295_PASS` |
+| `pytest tests -q` (A100, v2.9.6) | **160 passed** (no GPU or model; adds 6 regressions for mined abbreviations, initials inference, spelling/hyphen variants, flexible drug frames, clause-scoped negation and Chinese entity grounding) |
+| Real-index smoke `scripts/smoke_v296.py` | **185 / 185**, `SMOKE_V296_PASS` |
 | Index privacy scan | 1,800 chunks, **0 hits**, `ok=true` |
-| Audit chain (v2.9.5 clean-copy live smoke) | hash chain valid, **0 violations**, 17 records |
+| Audit chain (v2.9.5 clean-copy live smoke; v2.9.6 clean copy after packaging) | hash chain valid, **0 violations** |
 | Role/operator/knowledge auth | Operator-only and knowledge-only deployments return 403 for role endpoints; knowledge keys authorize only `/search`; role keys stay inside own scope |
-| Clean-copy verification (fresh unzip of `MedVault_submission_v2.9.5.zip`, A100, 2026-12-24 after packaging) | **81 files, 0 `__pycache__`**; `run_tests.sh` → **154 passed**; `verify-index` → `ok=true, total_hits=0` (1800 chunks); shipped `experiments/medvault_audit_sample.jsonl` → `n=26, 0 violations`; `run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` → `LIVE_SMOKE_PASS` (real role/operator auth + local Qwen2.5-3B); real-index smoke → **184/184**, `SMOKE_V295_PASS` |
+| Clean-copy verification (fresh unzip of `MedVault_submission_v2.9.6.zip`, A100, 2026-12-24) | **81 files, 0 `__pycache__`**; `run_tests.sh` → **160 passed**; `verify-index` → `ok=true, total_hits=0` (1800 chunks); shipped `experiments/medvault_audit_sample.jsonl` → `n=26, 0 violations`; `run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` → `LIVE_SMOKE_PASS` (real role/operator auth + local Qwen2.5-3B); real-index smoke → **185/185**, `SMOKE_V296_PASS` |
+| A100 service (v2.9.6) | Port 8768 restarted v2.9.5 → v2.9.6 (PID 2976918); live Qwen2.5-3B probe on p0022: grounded diagnosis/side/medication with citations and no conflicts, HbA1c restored from structured chart field to `1.3`, Chinese diagnosis question grounded, broad “Summarize p0022” withheld by numeric grounding |
+| v2.9.6 additions | Clause-level negation/hedge scope; evidence-mined abbreviations and initials; fuzzy spelling/hyphen/root matching; passive/subject/regimen/problem-list assertion frames; Chinese evidence-gated entity check |
 | v2.9.5 additions | Evidence-adaptive sentence-level clinical assertion grounding outside curated vocabulary; abbreviation/stem/trigram matching; adaptive conflict `adaptive_claim`; grounded paraphrase acceptance and negative/hedged/question skip |
 | v2.9.4 additions | Clinical-assertion conflict guard (laterality/stage/date/drug/allergy/diagnosis-negation) over cited chunks; structured recovery for false “not documented”; cited-only numeric grounding; evidence prompt budget; explicit side-label extraction; assertion/structured-recovery UI badges |
 
@@ -137,7 +146,7 @@ Saved evidence and older release verification history remain in `experiments/`, 
 |---|---|
 | `medvault/` | Application package: scoped ChromaDB index, de-identification, runtime extraction, guards, RAG/agent pipeline, consults, consent holds, FHIR mapping, audit, FastAPI server and single-file UI |
 | `tests/` | Deterministic unit and API tests |
-| `scripts/` | Setup, index build, test/smoke/demo/benchmark wrappers, `smoke_v295.py`, Yankee Knowledge Library smoke |
+| `scripts/` | Setup, index build, test/smoke/demo/benchmark wrappers, `smoke_v296.py`, Yankee Knowledge Library smoke |
 | `data_v2/` | Synthetic corpus: 300 patients, 1,500 notes (1,800 chunks), registry and QA ground truth |
 | `index/` | Pre-built, de-identified ChromaDB collection `medvault_v2` |
 | `roles.json` | Six care teams × 50 patients |
@@ -145,7 +154,7 @@ Saved evidence and older release verification history remain in `experiments/`, 
 | `docs/` | Architecture, security evaluation, vector-DB study, Yankee integration notes, video script |
 | `writeup/` | Competition writeup (`kaggle-writeup.md`) |
 | `CHANGELOG.md` | Historical release notes and detailed verification log |
-| `MedVault_Demo.mp4` | **Legacy v1.7 recording**; still present in the submission archive/zip until the final v2.9.5 walkthrough replaces it; excluded from the clean public repository |
+| `MedVault_Demo.mp4` | **Legacy v1.7 recording**; still present in the submission archive/zip until the final v2.9.6 walkthrough replaces it; excluded from the clean public repository |
 
 ## Run and test
 
