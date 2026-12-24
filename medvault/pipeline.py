@@ -221,6 +221,8 @@ class MedVaultEngine:
         record = {
             "id": uuid.uuid4().hex[:12],
             "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "endpoint": "/ask",
+            "action": "ask",
             "role": role,
             "scope_size": len(scope),
             "question": question,
@@ -341,11 +343,21 @@ class MedVaultEngine:
         cited, unknown = guard.parse_citations(ans, hits)
         if not cited or unknown:
             fallback_reason = "unknown_citation" if unknown else "missing_citation"
-            fallback, fb_cited = self._grounded_fallback(
-                question, hits, patient_id,
+            fb = self._guarded_fallback(
+                question, hits, patient_id, scope,
                 note=("Model answer was withheld because it lacked a valid citation; "
                       "showing grounded extracts from authorized records:"))
-            fb_hits = [h for h in hits if h.chunk_id in set(fb_cited)] or hits
+            if fb is None:
+                record.update(
+                    refused=True, refusal_reason="fallback_blocked",
+                    answer=guard.REFUSAL_NO_EVIDENCE,
+                    generation_backend="deterministic_extractive",
+                    guard={"unknown_citations": unknown,
+                           "missing_citations": not bool(cited),
+                           "citation_fallback": fallback_reason,
+                           "fallback_blocked": True})
+                return finish()
+            fallback, fb_cited = fb
             record.update(
                 answer=fallback, citations=fb_cited,
                 generation_backend="deterministic_extractive",
@@ -353,18 +365,30 @@ class MedVaultEngine:
                 guard={"unknown_citations": unknown,
                        "missing_citations": not bool(cited),
                        "citation_fallback": fallback_reason,
-                       "unsupported_numbers": guard.unsupported_numbers(fallback, fb_hits),
+                       "unsupported_numbers": [],
                        "clinical_conflicts": []})
             return finish()
         cited_hits = [h for h in hits if h.chunk_id in set(cited)]
         unsupported = guard.unsupported_numbers(ans, cited_hits)
         if unsupported:
-            fallback, fb_cited = self._grounded_fallback(
-                question, hits, patient_id,
+            fb = self._guarded_fallback(
+                question, hits, patient_id, scope,
                 note=("Model answer was withheld because it contained numbers not "
                       "found in the cited records; showing grounded extracts "
                       "from authorized records:"))
-            fb_hits = [h for h in hits if h.chunk_id in set(fb_cited)] or hits
+            if fb is None:
+                record.update(
+                    refused=True, refusal_reason="fallback_blocked",
+                    answer=guard.REFUSAL_NO_EVIDENCE,
+                    generation_backend="deterministic_extractive",
+                    numeric_fallback=True,
+                    guard={"unknown_citations": [],
+                           "missing_citations": False,
+                           "numeric_fallback": True,
+                           "unsupported_numbers": unsupported,
+                           "fallback_blocked": True})
+                return finish()
+            fallback, fb_cited = fb
             record.update(
                 answer=fallback, citations=fb_cited,
                 generation_backend="deterministic_extractive",
@@ -377,12 +401,25 @@ class MedVaultEngine:
             return finish()
         conflicts = guard.clinical_conflicts(ans, cited_hits)
         if conflicts:
-            fallback, fb_cited = self._grounded_fallback(
-                question, hits, patient_id,
+            fb = self._guarded_fallback(
+                question, hits, patient_id, scope,
                 note=("Model answer was withheld because it contradicted or was not "
                       "supported by the cited records; showing grounded extracts "
                       "from authorized records:"))
-            fb_hits = [h for h in hits if h.chunk_id in set(fb_cited)] or hits
+            if fb is None:
+                record.update(
+                    refused=True, refusal_reason="fallback_blocked",
+                    answer=guard.REFUSAL_NO_EVIDENCE,
+                    generation_backend="deterministic_extractive",
+                    assertion_fallback=True,
+                    guard={"unknown_citations": [],
+                           "missing_citations": False,
+                           "numeric_fallback": False,
+                           "assertion_fallback": True,
+                           "clinical_conflicts": conflicts,
+                           "fallback_blocked": True})
+                return finish()
+            fallback, fb_cited = fb
             record.update(
                 answer=fallback, citations=fb_cited,
                 generation_backend="deterministic_extractive",
@@ -390,7 +427,7 @@ class MedVaultEngine:
                 guard={"unknown_citations": [],
                        "missing_citations": False,
                        "numeric_fallback": False,
-                       "unsupported_numbers": guard.unsupported_numbers(fallback, fb_hits),
+                       "unsupported_numbers": [],
                        "assertion_fallback": True,
                        "clinical_conflicts": conflicts})
             return finish()
@@ -398,21 +435,65 @@ class MedVaultEngine:
             recovered = structured_answer(question, hits, patient_id)
             if recovered:
                 text, rcites = recovered
-                record.update(
-                    answer=text, citations=rcites,
-                    generation_backend="deterministic_extractive",
-                    structured_recovery=True,
-                    guard={"unknown_citations": [],
-                           "missing_citations": False,
-                           "unsupported_numbers": guard.unsupported_numbers(text, hits),
-                           "structured_recovery": "model_reported_absent_but_record_has_field",
-                           "clinical_conflicts": []})
-                return finish()
+                r_hits = [h for h in hits if h.chunk_id in set(rcites)] or hits
+                # v2.9.7: the recovered chart value must itself pass the same
+                # identifier / numeric / clinical-conflict checks, against the
+                # chunks it cites (not every retrieved hit).
+                r_problems = self._fallback_problems(text, r_hits, scope)
+                if not r_problems:
+                    record.update(
+                        answer=text, citations=rcites,
+                        generation_backend="deterministic_extractive",
+                        structured_recovery=True,
+                        guard={"unknown_citations": [],
+                               "missing_citations": False,
+                               "unsupported_numbers": [],
+                               "structured_recovery": "model_reported_absent_but_record_has_field",
+                               "clinical_conflicts": []})
+                    return finish()
         record.update(answer=ans, citations=cited,
                       guard={"unknown_citations": unknown,
                              "unsupported_numbers": unsupported,
                              "clinical_conflicts": []})
         return finish()
+
+    def _fallback_problems(self, text, hits, scope):
+        """Output-guard problems of a deterministic fallback text (v2.9.7)."""
+        problems = {}
+        if not text:
+            return {"empty": True}
+        blocked, findings = guard.screen_answer(text, scope, self.registry)
+        if blocked:
+            problems["out_of_scope_identifiers"] = findings
+        bad_numbers = guard.unsupported_numbers(text, hits)
+        if bad_numbers:
+            problems["unsupported_numbers"] = bad_numbers
+        conflicts = guard.clinical_conflicts(text, hits)
+        if conflicts:
+            problems["clinical_conflicts"] = conflicts
+        return problems
+
+    def _guarded_fallback(self, question, hits, patient_id, scope, note):
+        """Build a fallback and re-run every output guard on it (v2.9.7).
+
+        Returns ``(text, citations)`` or ``None`` when no safe fallback can be
+        produced.  The structured/extractive fallback is checked for
+        out-of-scope identifiers, unsupported numbers and clinical conflicts
+        against the chunks it cites.  If it fails, degrade to a verbatim
+        extract of the first cited chunk; if that also fails, return ``None``
+        so the caller refuses instead of surfacing unchecked text.
+        """
+        fallback, fb_cited = self._grounded_fallback(question, hits, patient_id,
+                                                     note=note)
+        fb_hits = [h for h in hits if h.chunk_id in set(fb_cited)] or list(hits)
+        if not self._fallback_problems(fallback, fb_hits, scope):
+            return fallback, fb_cited
+        alt = self._extractive_answer(fb_hits[:1], max_hits=1, note=note)
+        alt_cites, _unknown = guard.parse_citations(alt, hits)
+        alt_hits = [h for h in hits if h.chunk_id in set(alt_cites)] or fb_hits[:1]
+        if alt_cites and not self._fallback_problems(alt, alt_hits, scope):
+            return alt, alt_cites
+        return None
 
     def _grounded_fallback(self, question, hits, patient_id, note):
         """Structured field facts when available, else cited chunk extracts."""

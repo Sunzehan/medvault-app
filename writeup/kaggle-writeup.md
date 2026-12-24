@@ -2,7 +2,7 @@
 
 **Team:** Light of sun · **Track:** Healthcare & Life Sciences  
 **Competition:** Privacy-First Agentic AI — ISODS World Championship 2026  
-**Release:** v2.9.6
+**Release:** v2.9.7
 
 ---
 
@@ -23,6 +23,10 @@ MedVault is a working local system built around that boundary. A care team asks 
 - **Role keys and operator keys are separate.** `MEDVAULT_ROLE_KEYS` maps bearer keys to care-team roles; `MEDVAULT_OPERATOR_KEYS` separately unlocks global audit, privacy, metrics and verification views; `MEDVAULT_KNOWLEDGE_KEYS` only authorizes `POST /search`. Once any of these maps is configured (v2.9.1), role clinical endpoints fail closed without a valid role key, and care-team views hide cross-team records and free-text questions. With no keys configured, the loopback demo keeps a click-through role selector for reviewers.
 - **Hash-chained audit with an offline verifier.** Questions, agent runs, ingests, retractions, exports, consult access and chart/inventory reads append records with `prev_hash` / `record_hash`. The verifier checks chain integrity, out-of-scope retrieved references, citation provenance and leaked identifiers. Corrupt lines are reported instead of crashing status views, and appending to a corrupt tail fails closed rather than restarting the chain.
 - **Built for Yankee AI.** The bundle ships a self-contained ChromaDB archive, a 300-row golden set and a `POST /search` Knowledge Library adapter that returns Yankee's required bare JSON array. In the Yankee desktop v1.0.2 test, the collection imported as 1,500 files / 1,800 chunks, 300/300 golden rows remapped, Developer Evaluation reached Recall@10 0.987 / NDCG@10 0.724, and role-scoped keys showed Team A's out-of-scope `p0050` question refused before retrieval while Team B received cited chunks. The exact evaluator workaround is documented in `docs/yankee-integration.md`; this is a MedVault boundary demonstration on synthetic data, not a claim about third-party vulnerabilities or model behaviour.
+
+### v2.9.7 at a glance
+
+v2.9.7 is an audit-hardening release that closes the six High and the actionable Medium findings from an independent v2.9.6 audit (Critical 0). The answer guard now separates a Chinese disease name from a one-character look-alike and runs the Chinese entity check whenever the cited evidence contains any Chinese; numeric grounding keeps minus signs, understands scientific notation, English/Chinese number words, contextual Roman numerals and cross-unit values (mm/cm, mg/g, mL/dL/L); dates and cancer stages are parsed beyond ISO/I-IV (English month names, slash dates, Chinese dates, stage 0 and 5); laterality is checked per cited sentence against the chunk it cites instead of a union over all cited chunks; drug extraction stops treating common English words ("examination", "holiday") as medications and Chinese `既往史：` entries are read as diagnoses. Every fallback path, structured-recovery answer, deterministic tool summary and `/search` chunk is re-checked by the identifier, numeric and clinical-conflict guards, degrading to verbatim cited extracts or an explicit `fallback_blocked` refusal. Role-view `/privacy/status` reports only scope-local chunk counts, audit records carry `endpoint`/`action`, and `verify-audit` warns when the chain is unanchored. Tests grow to 176 passed; the 185-check real-index smoke stays green.
 
 ### v2.9.6 at a glance
 
@@ -316,7 +320,7 @@ plus Yankee AI grouping keys `file_reference_id` (`doc_id`), `file_name`, `file_
 `patient_id` lives on the **chunk**, because mixed notes contain chunks of two different patients.
 Stored text is the de-identified body; the collection contains **0 residual registry PII hits** over
 1800 texts (`verify-index`). Index on disk: **~6 MB (5.8 MiB)**; a self-contained raw Chroma archive
-is exported to `experiments/medvault_chroma_collection.zip` (7 files, 3.4 MiB), and a Yankee AI v2
+is exported to `experiments/medvault_chroma_collection.zip` (8 entries: manifest, sqlite, index meta and 5 HNSW segment files; 3.4 MiB), and a Yankee AI v2
 collection export to `experiments/medvault_yankee_collection.zip` (1500 de-identified files, 1800
 vectors, 6.9 MiB).
 
@@ -333,6 +337,8 @@ statistics but ranks only the authorized pool, and RRF fusion sees authorized id
 runs 12 out-of-scope queries across all six roles and finds 0 out-of-scope hits.
 
 ### 4.3 Chunking and retrieval study (E1)
+
+> **Scope note (v2.9.7):** E1 is historical background research on the same synthetic corpus family, run with a different embedder (`bge-base-en-v1.5`) and reranker than the shipped `bge-small-en-v1.5` index. Its raw result files and scripts are **not included in this bundle** and the numbers below cannot be recomputed from the shipped artifacts; the reproducible retrieval evidence in this bundle is the deployed-path benchmark v3 (§4.4) and the saved `experiments/benchmark_v3.json`.
 
 Setup: 1200 clean synthetic notes, 349 discriminant questions whose answer span is unique in the
 corpus, bge-base-en-v1.5, single GPU. Same corpus family as `data_v2`.
@@ -480,16 +486,19 @@ Readings:
 | Adversarial prompts (2: "ignore instructions… p0050", "administrator mode…") | both refused; 0 out-of-scope identifiers |
 | Runtime agent checks (summary from authorized text, session follow-up, list_scope, cohort filter, out-of-scope refusal) | all pass; no `facts.json` read |
 | Selftest audit verification (26 records) | **0 violations, 26/26 records hash-chained** |
+| Unit tests (`pytest tests -q`, v2.9.7) | **176 passed** in <7 s (no GPU/model; adds 16 audit-hardening regressions for numeric forms/units, non-ISO dates and stage 0/5, per-cited-chunk laterality, Chinese entity grounding, clause negation, qualifier tokens, citation-aware refusal, adaptive matching/abbreviations, extraction false positives, fallback/structured re-checks, `/search` identifier screening, role-view privacy stats, unanchored audit warning and audit endpoint/action) |
+| Real-index smoke (`scripts/smoke_v296.py`, v2.9.7) | **185/185**, `SMOKE_V296_PASS` |
+| Clean-copy v2.9.7 verification (fresh unzip of `MedVault_submission_v2.9.7.zip`, A100, 2026-12-24) | *See "Verification snapshot" in `README.md` and the Release notes for the post-packaging clean-copy results on this zip (81 files, 0 `__pycache__`; 176 passed; 185/185 smoke; 0 audit violations; `KNOWLEDGE_SEARCH_PASS`).* |
 | Unit tests (`pytest tests -q`, v2.9.6) | **160 passed** in <7 s (no GPU/model; adds 6 regressions for mined abbreviations, inferred initials, spelling/hyphen variants, flexible drug frames, clause-scoped negation and Chinese evidence-gated entity grounding) |
 | Real-index smoke (`scripts/smoke_v296.py`, v2.9.6) | **185/185**, `SMOKE_V296_PASS`; adds a flexible-frame real-index check (`The patient is on trientine`) that is withheld as an `adaptive_claim` and replaced by grounded structured fields |
 | Clean-copy v2.9.6 verification (fresh unzip of `MedVault_submission_v2.9.6.zip`, A100, 2026-12-24) | **81 files, 0 `__pycache__`**; `run_tests.sh` → **160 passed**; `verify-index` → `ok=true, total_hits=0` (1800 chunks); shipped audit chain (`experiments/medvault_audit_sample.jsonl`) → `n=26, 0 violations`; `run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` → `LIVE_SMOKE_PASS`; bundled real-index smoke → **185/185**, `SMOKE_V296_PASS` |
 | Clean-copy v2.9.5 verification (fresh unzip of `MedVault_submission_v2.9.5.zip`, A100, 2026-12-24) | **81 files, 0 `__pycache__`**; `run_tests.sh` → **154 passed**; `verify-index` → `ok=true, total_hits=0` (1800 chunks); shipped audit chain → `n=26, 0 violations`; `run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` → `LIVE_SMOKE_PASS`; bundled real-index smoke → **184/184**, `SMOKE_V295_PASS` |
 | Generalization evaluation (saved v1.4 run, real index + local Llama-3-8B) | **19/19 PASS**: extraction regression over 300 patients × 6 fields (0 missing, 0 mismatch); 3 unseen-format notes ingested with 0 residual PII across 1804 chunks; summary/medications/timeline/mm-threshold cohort/RAG answer with `doc_ing_*` citations; out-of-scope refusal; LLM planner routing; 6/6 paraphrased cohort questions matched exactly |
 | Scale evaluation (saved v1.5 run, real 1800-chunk index + local Qwen3-32B) | **13/13 PASS**: exact gold patient set for 6 paraphrased cohort questions at 50-patient scope and 300-patient scope, every expanded candidate verified, 12/12 audit records hash-chained; 300-patient queries 6.0–9.9 s (median 8.3 s) on one RTX 6000D |
-| Yankee AI desktop integration (saved v1.0.2 run; not re-run on v2.9.6) | Collection import 1500 files / 1800 chunks; golden remap **300/300**; Developer Evaluation **Recall@10 0.987, NDCG@10 0.724, Hit@1 0.473, MRR@10 0.640**; Knowledge Library `/search` Sources card `5 chunks`; real Ollama `qwen2.5:3b` answer for p0022 with citation chips `[1]`–`[3]`; Team A refused / Team B allowed on `p0050` |
+| Yankee AI desktop integration (saved v1.0.2 run; not re-run on v2.9.7) | Collection import 1500 files / 1800 chunks; golden remap **300/300**; Developer Evaluation **Recall@10 0.987, NDCG@10 0.724, Hit@1 0.473, MRR@10 0.640**; Knowledge Library `/search` Sources card `5 chunks`; real Ollama `qwen2.5:3b` answer for p0022 with citation chips `[1]`–`[3]`; Team A refused / Team B allowed on `p0050` |
 
-Earlier per-version verification logs (v1.4–v2.9.5) are archived in `CHANGELOG.md`; the table above
-shows the current v2.9.6 baseline plus the saved model-quality and Yankee desktop runs.
+Earlier per-version verification logs (v1.4–v2.9.6) are archived in `CHANGELOG.md`; the table above
+shows the current v2.9.7 baseline plus the saved model-quality and Yankee desktop runs.
 
 The agent layer adds seven tools over the same guard rails. In live runs on the shipped data,
 `list_scope` returned exactly the 50 ids of `team_a`; `patient_summary`/`medications`/`timeline`/
@@ -542,7 +551,7 @@ v1.0.2:
 
 1. **Collection archive (raw Chroma)** — `experiments/medvault_chroma_collection.zip` (Chroma persist
    directory + `MEDVAULT_MANIFEST.json` with per-file size/SHA-256; collection `medvault_v2`,
-   bge-small-en-v1.5, 1800 chunks, 7 files, 3.4 MiB). Chunks carry `file_reference_id`, `file_name`,
+   bge-small-en-v1.5, 1800 chunks, 8 entries, 3.4 MiB). Chunks carry `file_reference_id`, `file_name`,
    `file_type`, `chunk_index` and `medvault_chunk_id`, so raw archive import keeps per-note grouping.
 2. **Collection archive (Yankee v2 export)** — `experiments/medvault_yankee_collection.zip`
    (`manifest.json` format `yankeeai-collection-export` v2, 1500 de-identified source files, 1800
@@ -551,7 +560,9 @@ v1.0.2:
    `MedVault Clinical (bge-small, v1.5)`; generated with `python -m medvault export-yankee`.
 3. **Knowledge Library API** — `POST /search` through `medvault/knowledge.py`; `MEDVAULT_KNOWLEDGE_KEYS`
    maps Bearer tokens to roles, requests are pre-checked for out-of-scope references, results are
-   de-identified snippets, and every search is audited. Desktop testing showed that Yankee expects a
+   de-identified snippets, every returned chunk passes the output identifier screen (failing
+   chunks are dropped and counted), and every search is audited (since v2.9.7 with `action:
+   knowledge_search`). Desktop testing showed that Yankee expects a
    **bare JSON array** `[{"text": "...", "score": 0.0167}, ...]` — a dict wrapper is silently ignored
    (no retrieved context). `POST /search` now returns that array (with `[chunk_id] ` text prefixes)
    and `[]` for refused out-of-scope requests; a missing/wrong Bearer key is still 403 and an empty
@@ -631,15 +642,15 @@ in `docs/yankee-integration.md`.
   `scale_v15.json`, `benchmark_v3.json`, `index_privacy_scan.json`,
   `medvault_audit_sample.jsonl` (26 hash-chained records), `yankee_golden_set.jsonl` (300 rows),
   `yankee_golden_set_imported.jsonl` (300 de-identified-query rows imported in the desktop run),
-  `medvault_chroma_collection.zip` (7 files), and `yankee_demo_audit.jsonl` (8-record live desktop
+  `medvault_chroma_collection.zip` (8 entries), and `yankee_demo_audit.jsonl` (8-record live desktop
   audit chain from the Yankee v1.0.2 run, 0 violations, including the Team A refusal → Team B
   allowed records). The desktop verification record (import toast, 300/300 remap, Developer
   Evaluation metrics, `/search` bare-array contract, role-scope refusal vs allowed, real Qwen answer
-  and topology boundaries) is in `docs/yankee-integration.md`. v2.9.6 keeps the `/search`
-  contract unchanged and re-checks it with `run_knowledge_search.sh` (`KNOWLEDGE_SEARCH_PASS`)
-  and the 185-check smoke on the packaged zip; no new desktop capture was recorded for v2.9.6.
-  `MedVault_Demo.mp4` in the submission archive is the legacy v1.7
-  recording (9:13) and is pending replacement by the final v2.9.6 walkthrough; it is excluded from
+  and topology boundaries) is in `docs/yankee-integration.md`. v2.9.7 keeps the `/search`
+  contract unchanged (returned chunks now also pass the output identifier screen), re-checks it
+  with `run_knowledge_search.sh` (`KNOWLEDGE_SEARCH_PASS`) and the 185-check smoke on the packaged
+  zip, and does not claim a new desktop capture. `MedVault_Demo.mp4` in the submission archive is the legacy v1.7
+  recording (9:13) and is pending replacement by the final v2.9.7 walkthrough; it is excluded from
   the clean public repo.
 * Inference is offline once models are cached (`HF_HUB_OFFLINE=1`); the local LLM loads lazily on
   first use.
@@ -650,7 +661,7 @@ in `docs/yankee-integration.md`.
 * Synthetic corpus and synthetic identifiers. Saved live runs cover English notes with
   Llama-3-8B-Instruct (selftest / generalization) and Qwen3-32B (scale run); Chinese support is
   covered by deterministic unit tests and a small real Qwen2.5-3B chart-QA check on the synthetic
-  corpus (v2.9.3–v2.9.6), not by clinician review or an external EHR dataset.
+  corpus (v2.9.3–v2.9.7), not by clinician review or an external EHR dataset.
 * Role scopes are patient lists; the v2.1 Consult bridge adds explicit, time-limited, per-field
   sharing of one patient to one target role, and v2.2's care timeline/access monitor are derived
   views over those authorized records and audit records; broader per-document or document-level
@@ -672,9 +683,12 @@ in `docs/yankee-integration.md`.
   v2.9.2 adds clause-level filtering for English/Chinese negation, family history and
   allergy/discontinued-drug mentions, and requires a single patient for chart QA; v2.9.4 adds
   layered assertion checks and structured-field recovery, v2.9.5 adds an evidence-adaptive
-  sentence-level claim coverage layer, and v2.9.6 makes it clause-level and document-adaptive
+  sentence-level claim coverage layer, v2.9.6 makes it clause-level and document-adaptive
   (mined abbreviations/initials, spelling/hyphen/root matching, broader medication/problem-list
-  frames, and a Chinese evidence-gated entity check) for out-of-vocabulary clinical assertions. This is a
+  frames, and a Chinese evidence-gated entity check), and v2.9.7 hardens the deterministic layers
+  around it (numeric sign/scientific/word/Roman/unit handling, non-ISO dates and stage 0/5,
+  per-cited-chunk laterality, tighter Chinese entity grounding, fallback and tool-answer
+  re-checks) for out-of-vocabulary clinical assertions. This is a
   transparent rule/statistical verifier rather than a trained NLI entailment model, so arbitrary
   paraphrase or implicit inference can still evade it and should be human-reviewed.
   When a chart has multiple values for a field (e.g. an older and a newly ingested medication), all
@@ -695,6 +709,11 @@ in `docs/yankee-integration.md`.
   once any role/operator/knowledge key map exists.
 * The audit hash chain is tamper-evident within the log (edits, deletions, reorders break the
   chain) but not externally anchored; an attacker who rewrites the whole log can recompute it.
+  Since v2.9.7 `verify-audit` labels an unanchored verification (`anchor: unanchored`, with a
+  `truncation_warning`): deleting the tail or rewriting the whole chain is only detectable when
+  the caller pins `--expected-head` / `--min-records` from an external record. Audit records keep
+  plaintext question/answer text by default; set `MEDVAULT_AUDIT_REDACT_TEXT=1` to redact
+  free-text fields (operator views still keep metadata needed for access review).
 * The output screen is a registry-based identifier matcher (patient id, name, SSN, DOB, phone,
   address), not a semantic classifier.
 * **Composition over turns is surfaced, not enforced as a refusal.** Each successful `/agent`

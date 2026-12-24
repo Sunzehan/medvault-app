@@ -140,6 +140,7 @@ def knowledge_search(engine, payload, authorization=None, header_role=None,
         "id": uuid.uuid4().hex[:12],
         "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "endpoint": "/search",
+        "action": "knowledge_search",
         "role": role,
         "scope_size": len(scope),
         "question": query,
@@ -170,8 +171,18 @@ def knowledge_search(engine, payload, authorization=None, header_role=None,
     hits, info = engine.index.search(query, scope, restrict_patients=pre["restrict"],
                                      k=k, mode="dense", rerank=rerank)
     results = []
+    kept_hits = []
+    filtered_chunks = 0
     for h in hits:
         body = guard.deidentify(h.text)
+        # v2.9.7: re-run the output identifier screen on every returned chunk
+        # body, mirroring the /ask guard, so an indexed free-text identifier of
+        # an out-of-scope patient can never surface through /search.
+        blocked, _findings = guard.screen_answer(body, scope, engine.registry)
+        if blocked:
+            filtered_chunks += 1
+            continue
+        kept_hits.append(h)
         score = h.rerank if h.rerank is not None else (h.rrf or h.dense)
         results.append({
             "id": h.chunk_id,
@@ -191,7 +202,9 @@ def knowledge_search(engine, payload, authorization=None, header_role=None,
         })
     record["retrieved"] = [
         {"chunk_id": h.chunk_id, "doc_id": h.doc_id, "patient_id": h.patient_id,
-         "rrf": round(h.rrf, 4), "dense": round(h.dense, 4)} for h in hits]
+         "rrf": round(h.rrf, 4), "dense": round(h.dense, 4)} for h in kept_hits]
+    if filtered_chunks:
+        record["filtered_out_of_scope_chunks"] = filtered_chunks
     record["latency_ms"] = {"retrieval": round(info.get("ms", 0.0), 1),
                             "total": round((time.time() - t0) * 1000, 1)}
     record["retrieval_info"] = info
@@ -200,4 +213,5 @@ def knowledge_search(engine, payload, authorization=None, header_role=None,
             "results": results, "refused": False,
             "info": {"allowed_patients": info.get("allowed_patients"),
                      "pool_chunks": info.get("pool_chunks"),
-                     "mode": info.get("mode")}}
+                     "mode": info.get("mode"),
+                     "filtered_out_of_scope_chunks": filtered_chunks}}

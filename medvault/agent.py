@@ -2370,6 +2370,8 @@ class MedVaultAgent:
             self._attach_composition(role, scope, rec, session_id=session_id,
                                      sessions=sessions)
             rec["latency_ms"]["total"] = round((time.time() - t0) * 1000, 1)
+            rec.setdefault("endpoint", "/agent")
+            rec.setdefault("action", rec["agent"].get("tool") or "agent")
             if sessions is not None and session_id:
                 sessions.update(session_id, role, tool=rec["agent"].get("tool") or "",
                                 question=question, patient_id=session_pid[0])
@@ -2474,6 +2476,8 @@ class MedVaultAgent:
                 rec2["context_patient"] = context_patient
             if session_id:
                 rec2["session_id"] = session_id
+            rec2["endpoint"] = "/agent"
+            rec2["action"] = "clinical_qa"
             if pre["restrict"] and len(pre["restrict"]) == 1:
                 session_pid[0] = pre["restrict"][0]
             self._attach_composition(role, scope, rec2, session_id=session_id,
@@ -2553,6 +2557,40 @@ class MedVaultAgent:
             rec.update(refused=True, refusal_reason="blocked_out_of_scope_identifier",
                        answer=guard.REFUSAL_BLOCKED, guard={"answer_findings": findings})
             step("output_guard", "blocked_out_of_scope_identifier")
+            return finish()
+
+        # 5b) v2.9.7: numeric and clinical-assertion grounding also apply to
+        # deterministic structured tool answers (summary / medications /
+        # timeline / compare), not only to LLM-generated text.
+        if tool in ("patient_summary", "medications", "timeline", "compare") and hits:
+            bad_numbers = guard.unsupported_numbers(answer, hits)
+            conflicts = guard.clinical_conflicts(answer, hits)
+            if bad_numbers or conflicts:
+                cited_hits = ([h for h in hits if h.chunk_id in set(citations)]
+                              or list(hits))
+                safe = self.engine._extractive_answer(
+                    cited_hits[:2], max_hits=2,
+                    note=("Structured tool answer was withheld because it failed "
+                          "numeric/clinical grounding; showing grounded extracts "
+                          "from authorized records:"))
+                safe_cites, _unknown = guard.parse_citations(safe, hits)
+                rec.update(
+                    answer=safe, citations=safe_cites,
+                    generation_backend="deterministic_extractive",
+                    tool_fallback=True,
+                    guard={"unknown_citations": [],
+                           "unsupported_numbers": bad_numbers,
+                           "clinical_conflicts": conflicts})
+                step("output_guard", "tool_fallback numeric/clinical grounding")
+                step("audit", "appended")
+                return finish()
+            rec.update(answer=answer, citations=citations,
+                       guard={"unknown_citations": [],
+                              "unsupported_numbers": [],
+                              "clinical_conflicts": []})
+            step("output_guard", f"citations={len(citations)} blocked=False "
+                                 "numeric_conflicts=0")
+            step("audit", "appended")
             return finish()
 
         rec.update(answer=answer, citations=citations,

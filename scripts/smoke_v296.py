@@ -73,7 +73,7 @@ def check(name, cond, detail=""):
 
 
 h = c.get("/health").json()
-check("health v2.9.6", h.get("version") == "2.9.6", str(h.get("version")))
+check("health v2.9.6", h.get("version") == "2.9.7", str(h.get("version")))
 check("health secure defaults", h.get("auth_required") is True and h.get("role_auth") is True
       and h.get("operator_auth") is True
       and h.get("session_persistence") is True
@@ -422,7 +422,7 @@ check("audit anchor match", av2.get("ok") is True)
 av3 = c.get("/audit/verify", params={"expected_head": "0" * 64}, headers=ho).json()
 check("audit anchor mismatch detected", av3.get("ok") is False and any(x.get("kind") == "audit_head_mismatch" for x in av3.get("violations", [])))
 ps = c.get("/privacy/status", headers=ha).json()
-check("privacy/status role-scoped", ps.get("version") == "2.9.6"
+check("privacy/status role-scoped", ps.get("version") == "2.9.7"
       and ps.get("index_stats_scope") == "role"
       and ps.get("access_control", {}).get("mode") == "role_keys"
       and ps.get("access_control", {}).get("operator_keys") == 1
@@ -435,7 +435,7 @@ check("privacy/status role-scoped", ps.get("version") == "2.9.6"
       and ps.get("consults", {}).get("persistent") is True,
       json.dumps({"ops": ps.get("operations"), "consults": ps.get("consults")}))
 psop = c.get("/privacy/status", headers=ho).json()
-check("privacy/status operator operations", psop.get("version") == "2.9.6"
+check("privacy/status operator operations", psop.get("version") == "2.9.7"
       and psop.get("index_stats_scope") == "global"
       and psop.get("viewer", {}).get("mode") == "operator"
       and "operations" in psop
@@ -838,7 +838,7 @@ check("index_meta persists live doc high-water",
 # operator keys still unlock audit/privacy views and UI login coherence.
 op_only = TestClient(create_app(engine, agent, operator_keys={"op-only": "auditor"}))
 h_oo = op_only.get("/health").json()
-check("v2.8 operator-only health flags", h_oo.get("version") == "2.9.6"
+check("v2.8 operator-only health flags", h_oo.get("version") == "2.9.7"
       and h_oo.get("auth_required") is True and h_oo.get("role_auth") is False
       and h_oo.get("operator_auth") is True,
       json.dumps({"auth_required": h_oo.get("auth_required"),
@@ -898,7 +898,7 @@ kn_only = TestClient(create_app(engine, agent,
                                 knowledge_keys={"kn-only": "team_a"},
                                 allow_role_header=True))
 h_kn = kn_only.get("/health").json()
-check("v2.9.2 knowledge-only health flags", h_kn.get("version") == "2.9.6"
+check("v2.9.2 knowledge-only health flags", h_kn.get("version") == "2.9.7"
       and h_kn.get("auth_required") is True and h_kn.get("role_auth") is False
       and h_kn.get("operator_auth") is False and h_kn.get("knowledge_auth") is True
       and h_kn.get("knowledge_library", {}).get("role_header_allowed") is False,

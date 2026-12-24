@@ -91,7 +91,7 @@ check("GET / six top-level workspaces + v2.6 UI", "Add clinical note" in html an
 st, raw = req("/health")
 h = json.loads(raw)
 kl = h.get("knowledge_library") or {}
-check("GET /health v2.9", st == 200 and h.get("status") == "ok" and h.get("version") == "2.9.6"
+check("GET /health v2.9", st == 200 and h.get("status") == "ok" and h.get("version") == "2.9.7"
       and h.get("n_chunks") == 1800 and len(h.get("tools", [])) == 7
       and set(h.get("retrieval_modes", [])) >= {"dense", "hybrid", "bm25"}
       and kl.get("endpoint") == "/search" and kl.get("bearer_keys") is True
@@ -285,7 +285,7 @@ check("POST /consults/redeem revoked refused", st == 410, f"status={st}")
 st, raw = req("/privacy/status", auth="operator")
 ps = json.loads(raw)
 check("GET /privacy/status", st == 200 and ps.get("n_chunks") == 1800
-      and ps.get("version") == "2.9.6"
+      and ps.get("version") == "2.9.7"
       and ps.get("pii_redacted_at_ingest") is True
       and (ps.get("index_pii_scan") or {}).get("ok") is True and ps.get("audit", {}).get("ok")
       and (ps.get("consults") or {}).get("total", 0) >= 1

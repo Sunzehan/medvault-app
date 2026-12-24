@@ -30,7 +30,7 @@ _MONTH_RX = (
 
 
 def _clean_value(value):
-    return " ".join((value or "").split()).strip(" .,;:")
+    return " ".join((value or "").split()).strip(" .,;:。；：，、")
 
 
 def _dedupe(values):
@@ -105,6 +105,9 @@ _DX_CN_INLINE_RXS = (
     # does not match because it lacks the past-history marker, and stays
     # excluded by the context check.
     re.compile(r"(?:既往|曾患|曾诊断|曾确诊)\s*(?:有)?\s*([^，。；\n]{2,30}?)\s*(?:病史|史)"),
+    # "既往史：高血压病" / "既往病史：冠心病" (v2.9.7).  Family-history labels
+    # ("家族史：...") are deliberately not matched here.
+    re.compile(r"(?:既往史|既往病史)\s*[:：]\s*([^，。；\n]{2,40})"),
 )
 
 
@@ -116,6 +119,9 @@ def _clean_diagnosis(value):
         r"(?i)\s*,\s*(?:left|right|bilateral)(?:\s+(?:side|involvement|region|lobe))?\s*$",
         "", v).strip()
     v = re.sub(r"\s*[，,]\s*(?:左|右|双)侧?(?:病灶|肿块|肿瘤|结节|病变)?\s*$", "", v).strip()
+    # "高血压病史" from "既往史：高血压病史" -> "高血压病" (v2.9.7)
+    if re.search(r"[\u4e00-\u9fff]", v):
+        v = re.sub(r"(?:病史|史)$", "", v).strip()
     v = re.sub(r"(?i)^(?:a|an|the)\s+", "", v).strip()
     if not v or len(v) < 2 or len(v) > 90:
         return ""
@@ -273,7 +279,18 @@ _DRUG_STOP = {
     "found", "monitor", "response", "adherence", "counselled", "reviewed",
     "tolerance", "redacted", "name", "dob", "ssn", "mrn", "phone", "address",
     "impression", "nstemi", "gerd", "dyspnea", "fatigue", "pain",
+    # v2.9.7: common English nouns that follow "on <word>" in clinical prose
+    # ("On examination ...", "went on holiday ...") but are not medications.
+    "examination", "exam", "holiday", "vacation", "admission", "discharge",
+    "arrival", "presentation", "review", "rounds", "round", "call", "request",
+    "average", "board", "leave", "break", "trial", "hold", "behalf", "purpose",
+    "sale", "strike", "alert", "guard", "schedule", "hand", "duty", "top",
+    "way", "track", "site", "set", "fire", "ice", "air", "water", "record",
+    "paper", "screen", "phone", "line", "list", "map", "plan", "file",
 }
+_NON_DRUG_SUFFIX_RX = re.compile(
+    r"(?:tion|sion|ment|ness|ity|ance|ence|ship|hood|ism|ist|ing|ed|ly|ive|"
+    r"ous|ful|less|ular|ary|ory|ure)$")
 _DRUG_TOKEN = r"[A-Za-z][A-Za-z0-9\-]{2,}"
 _DRUG_EXPLICIT_RXS = (
     re.compile(r"\btreatment plan includes\s+(" + _DRUG_TOKEN + r")", re.I),
@@ -319,6 +336,12 @@ def _valid_drug(value):
     if len(v) < 3 or not re.fullmatch(r"[a-z][a-z0-9\-]{2,}", v):
         return ""
     if v in _DRUG_STOP or v.startswith("redacted"):
+        return ""
+    # v2.9.7: reject ordinary English nouns captured by weak frames such as
+    # "on <word>" (examination, admission, holiday ...), while still keeping
+    # real drugs that happen to end with a drug suffix.
+    if (_NON_DRUG_SUFFIX_RX.search(v) and v not in guard._DRUG_WORDS
+            and not _DRUG_SUFFIX_RX.search(v)):
         return ""
     return v
 

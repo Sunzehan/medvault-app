@@ -6,7 +6,19 @@ loopback tunnels connect it to the A100 host that runs the MedVault FastAPI serv
 (`qwen2.5:3b` on GPU 1). This is a controlled on-premises-style demo, **not** a claim that the
 entire stack runs on one laptop with networking disabled. No external cloud service is used.
 
-**v2.9.6 status.** v2.9.6 is a chart-QA grounding patch (clause-level, document-adaptive
+**v2.9.7 status.** v2.9.7 is an audit-hardening patch (guard grounding/numeric/date/stage/
+laterality/extraction/fallback fixes, `/search` output identifier screen, role-view
+`/privacy/status` scope stats, audit `endpoint`/`action` and unanchored-chain warning) and does
+not change the `/search` adapter contract (still a bare JSON array of `{text, score}` objects;
+out-of-scope requests still return `[]`; refused chunks are now dropped and counted as
+`filtered_out_of_scope_chunks`). It was re-checked on the A100 source tree and on a clean unzip of
+the packaged zip with `scripts/run_knowledge_search.sh` (`KNOWLEDGE_SEARCH_PASS`),
+`scripts/smoke_v296.py` (185/185, `SMOKE_V296_PASS`) and `pytest tests -q` (176 passed); the
+desktop capture was **not** re-run to avoid loading the local machine. The desktop metrics below
+remain evidence for the v1.0.2 desktop run on the same synthetic collection, not a new v2.9.7
+desktop session.
+
+**v2.9.6 status (historical).** v2.9.6 is a chart-QA grounding patch (clause-level, document-adaptive
 assertion layer on top of the v2.9.4–v2.9.5 checks) and does not change the `/search` adapter
 contract. It was re-checked on a clean unzip of the packaged zip with
 `scripts/run_knowledge_search.sh` (`KNOWLEDGE_SEARCH_PASS`) and `scripts/smoke_v296.py`
@@ -71,7 +83,7 @@ had been re-checked inside the v2.8.1 clean copy, while the desktop capture was 
   (1800 rows with 384-d bge-small embeddings, documents and metadata), `files/{doc_id}/{doc_id}.txt`
   (1500 de-identified source notes), and `MEDVAULT_INDEX_META.json`.
 * `experiments/medvault_chroma_collection.zip` — self-contained raw ChromaDB archive
-  (`MEDVAULT_MANIFEST.json` + `chroma.sqlite3` + HNSW segment + `index_meta.json`; 7 files,
+  (`MEDVAULT_MANIFEST.json` + `chroma.sqlite3` + HNSW segment 5 files + `index_meta.json`; 8 entries in total,
   3.4 MB; collection `medvault_v2`, bge-small-en-v1.5, 1800 chunks). Chunks carry Yankee grouping
   keys (`file_reference_id`, `file_name`, `file_type`, `chunk_index`, `medvault_chunk_id`).
 * `experiments/yankee_golden_set.jsonl` — 300 original rows (schema
@@ -211,7 +223,7 @@ Actual desktop demo exchange:
 
 ### 5. Automated checks on the A100 copy
 
-* `pytest tests/test_medvault.py -q` → **72 passed** (1 warning).
+* `pytest tests/test_medvault.py -q` → **176 passed** (1 warning; the desktop session predates later releases — it ran against the v1.0.2-era tree, when the deterministic suite had 72 tests).
 * `bash scripts/run_knowledge_search.sh` → health ready, 403 without key, 403 with bad key,
   in-scope and out-of-scope checks PASS, `KNOWLEDGE_SEARCH_PASS`.
 * `python -m medvault verify-audit --data data_v2 --roles roles.json --log logs/yankee_demo_audit.jsonl`
@@ -222,7 +234,7 @@ Actual desktop demo exchange:
 
 1. On the A100 host, start the MedVault API with the knowledge key map and audit log:
    ```bash
-   cd /home/zehan_sun/privacy-first/submission
+   cd <submission-dir>   # directory containing medvault/, data_v2/, index/ (e.g. ~/privacy-first/submission on the A100 host)
    HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 TOKENIZERS_PARALLELISM=false \
      CUDA_VISIBLE_DEVICES=1 \
      MEDVAULT_KNOWLEDGE_KEYS='probe-key=team_a,probe-key-b=team_b' \

@@ -40,7 +40,7 @@ from .fhir import build_fhir_bundle, build_note_from_fhir_bundle
 from .knowledge import knowledge_search
 from .webui import INDEX_HTML
 
-VERSION = "2.9.6"
+VERSION = "2.9.7"
 DEFAULT_MAX_BODY_BYTES = 1024 * 1024
 # The UI is a self-contained single page with inline CSS/JS, so 'unsafe-inline'
 # is required. The surrounding directives still block external scripts, XHR/
@@ -1535,21 +1535,36 @@ def create_app(engine, agent=None, knowledge_keys=None, allow_role_header=None,
                          if h.get("patient_id") in engine.roles[principal]]
             expired_rows = [h for h in expired_rows
                             if h.get("patient_id") in engine.roles[principal]]
+        # v2.9.7: in role-scoped mode, do not leak global deployment counts
+        # (total chunks, number of roles) or the global index PII scan/redaction
+        # metadata; report only the caller's own effective-scope chunk count.
+        # Operator/global views keep the global metadata.
+        if scoped:
+            n_chunks_out = sum(len(engine.index.by_patient.get(p, []))
+                               for p in active_scope_for(principal))
+            index_pii_scan_out = None
+            pii_redaction_counts_out = None
+            roles_out = None
+        else:
+            n_chunks_out = len(engine.index.ids)
+            index_pii_scan_out = meta.get("index_pii_scan")
+            pii_redaction_counts_out = meta.get("pii_redaction_counts")
+            roles_out = len(engine.roles)
         return {
             "version": VERSION,
-            "n_chunks": len(engine.index.ids),
+            "n_chunks": n_chunks_out,
             "collection": getattr(engine.index, "collection_name", None),
             "embed_model": meta.get("embed_model"),
             "index_stats_scope": "role" if scoped else "global",
             "pii_redacted_at_ingest": bool(meta.get("pii_redacted_at_ingest")),
-            "index_pii_scan": meta.get("index_pii_scan"),
-            "pii_redaction_counts": meta.get("pii_redaction_counts"),
+            "index_pii_scan": index_pii_scan_out,
+            "pii_redaction_counts": pii_redaction_counts_out,
             "ingested_chunks": ingested_chunks,
             "retracted_chunks": retracted_chunks,
             "last_ingest_doc_id": last_ingest_doc_id,
             "last_ingest_scan": last_ingest_scan,
             "last_retract_doc_id": last_retract_doc_id,
-            "roles": len(engine.roles),
+            "roles": roles_out,
             "access_control": access_control,
             "audit": audit_summary,
             "audit_redaction": bool(os.environ.get("MEDVAULT_AUDIT_REDACT_TEXT", "0").strip().lower()

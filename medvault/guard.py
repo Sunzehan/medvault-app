@@ -21,7 +21,46 @@ REFUSAL_NEEDS_PATIENT = (
 _BRACKET_TOK = re.compile(r"\[([^\]]+)\]")
 _CITE_CHUNK_RX = re.compile(r"\b(?:doc|mix)_[A-Za-z0-9_]*?__\d+\b")
 _CITE_DOC_RX = re.compile(r"\b(?:doc|mix)_(?:[A-Za-z0-9]+(?:_[A-Za-z0-9]+)*)\b(?!__\d)")
-_NUM_RX = re.compile(r"(?<![A-Za-z0-9])\d+(?:\.\d+)?")
+_NUM_RX = re.compile(
+    r"(?<![A-Za-z0-9])[-\u2212\u2013]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[eE][+-]?\d+)?%?")
+_UNIT_SUFFIX_RX = re.compile(
+    r"\s*(mm|cm|kg|mg|mcg|\u00b5g|\u03bcg|ug|ml|dl|g|m|l|"
+    r"\u6beb\u7c73|\u5398\u7c73|\u7c73|\u5343\u514b|\u516c\u65a4|\u514b|"
+    r"\u6beb\u514b|\u5fae\u514b|\u6beb\u5347|\u5206\u5347|\u5347)"
+    r"(?![A-Za-z/])", re.I)
+_UNIT_DIMENSIONS = {
+    "m": ("length", "100"), "cm": ("length", "1"), "mm": ("length", "0.1"),
+    "\u7c73": ("length", "100"), "\u5398\u7c73": ("length", "1"),
+    "\u6beb\u7c73": ("length", "0.1"),
+    "kg": ("mass", "1000000"), "g": ("mass", "1000"), "mg": ("mass", "1"),
+    "mcg": ("mass", "0.001"), "ug": ("mass", "0.001"),
+    "\u5343\u514b": ("mass", "1000000"), "\u516c\u65a4": ("mass", "1000000"),
+    "\u514b": ("mass", "1000"), "\u6beb\u514b": ("mass", "1"),
+    "\u5fae\u514b": ("mass", "0.001"),
+    "l": ("volume", "1000"), "dl": ("volume", "100"), "ml": ("volume", "1"),
+    "\u5347": ("volume", "1000"), "\u5206\u5347": ("volume", "100"),
+    "\u6beb\u5347": ("volume", "1"),
+}
+_EN_NUM_WORDS = {
+    "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
+    "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12,
+    "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16,
+    "seventeen": 17, "eighteen": 18, "nineteen": 19, "twenty": 20,
+    "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70,
+    "eighty": 80, "ninety": 90, "hundred": 100,
+}
+_EN_NUM_WORD_RX = re.compile(
+    r"\b(" + "|".join(_EN_NUM_WORDS) + r")\b(?=\s+(?:mg|mcg|\u00b5g|ug|g|ml|cm|mm|m|%|"
+    r"units?|tablets?|pills?|capsules?|days?|weeks?|months?|years?|nodules?|lesions?|"
+    r"masses?|tumou?rs?|episodes?|doses?))", re.I)
+_ZH_NUM_WORD_RX = re.compile(
+    r"([\u96f6\u3007\u4e00\u4e8c\u4e24\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341\u767e]+)"
+    r"\s*(?:mg|\u6beb\u514b|\u5fae\u514b|\u514b|\u6beb\u5347|\u5398\u7c73|\u6beb\u7c73|ml|cm|mm|"
+    r"\u4e2a\u6708|\u5468|\u5929|\u65e5|\u5e74|\u6b21|\u4e2a|\u7247|\u7c92|\u5904)", re.I)
+_ROMAN_VALUE = {"I": 1, "II": 2, "III": 3, "IV": 4, "V": 5, "VI": 6,
+                "VII": 7, "VIII": 8, "IX": 9, "X": 10}
+_ROMAN_RX = re.compile(
+    r"\b(?:stage|grade|class|level|phase|nyha)\s+(VIII|VII|VI|IV|III|II|IX|V|I|X)\b", re.I)
 _PID_RX = re.compile(r"\bp\d{3,}\b")
 # Any line that is purely a direct-identifier header field.  Real notes often
 # use "Name:", "MRN:", "Date of birth:", "Tel:" ... instead of the synthetic
@@ -142,33 +181,164 @@ def parse_citations(answer, hits):
 
 
 def _canon_number(token):
-    """Canonical form for numeric grounding comparisons (09 == 9, 6.70 == 6.7)."""
-    raw = token.replace(",", "")
-    if "." in raw:
-        whole, frac = raw.split(".", 1)
-        frac = frac.rstrip("0")
-        whole = str(int(whole)) if whole else "0"
-        return f"{whole}.{frac}" if frac else whole
-    return str(int(raw))
+    """Canonical decimal form for numeric grounding (09 == 9, 6.70 == 6.7).
+
+    Handles a leading minus sign (U+2212/U+2013 normalised), thousands commas
+    and scientific notation (`1.5e-3` == `0.0015`) via Decimal so no float
+    rounding creeps in.  Percent signs are stripped (value compared as-is).
+    """
+    raw = str(token).replace(",", "").replace("\u2212", "-").replace("\u2013", "-")
+    raw = raw.strip().rstrip("%").strip()
+    if not raw:
+        return str(token)
+    try:
+        from decimal import Decimal, InvalidOperation
+        try:
+            d = Decimal(raw)
+        except InvalidOperation:
+            return str(token)
+        if d == 0:
+            d = Decimal(0)
+        out = format(d.normalize(), "f")
+        if "." in out:
+            out = out.rstrip("0").rstrip(".")
+        return out or "0"
+    except Exception:
+        return str(token)
+
+
+def _parse_cn_number(text):
+    """Parse a small Chinese numeral (三, 十二, 二十, 一百二十) into an int."""
+    digits = {"\u96f6": 0, "\u3007": 0, "\u4e00": 1, "\u4e8c": 2, "\u4e24": 2,
+              "\u4e09": 3, "\u56db": 4, "\u4e94": 5, "\u516d": 6, "\u4e03": 7,
+              "\u516b": 8, "\u4e5d": 9}
+    s = (text or "").strip()
+    if not s:
+        return None
+    if "\u767e" in s:
+        head, _, tail = s.partition("\u767e")
+        h = digits.get(head, 1) if head else 1
+        rest = _parse_cn_number(tail) if tail else 0
+        if rest is None:
+            return None
+        return h * 100 + rest
+    if "\u5341" in s:
+        head, _, tail = s.partition("\u5341")
+        h = digits.get(head, 1) if head else 1
+        t = digits.get(tail, 0) if tail else 0
+        if t is None:
+            return None
+        return h * 10 + t
+    val = 0
+    for ch in s:
+        if ch not in digits:
+            return None
+        val = val * 10 + digits[ch]
+    return val
+
+
+def _number_mentions(text):
+    """Numbers in `text` with canonical value and normalised unit base value.
+
+    Units are converted within a dimension (length: mm/cm/m, mass: mcg/mg/g/kg,
+    volume: ml/dL/L) so `1.8 cm` grounds against `18 mm` and `0.5 g` against
+    `500 mg`.  Compound units such as mg/dL are left unit-less (still compared
+    numerically).
+    """
+    out = []
+    src = text or ""
+    for m in _NUM_RX.finditer(src):
+        raw = m.group(0)
+        canon = _canon_number(raw)
+        dim = base = None
+        um = _UNIT_SUFFIX_RX.match(src, m.end())
+        if um:
+            unit = um.group(1).lower().replace("\u00b5", "u").replace("\u03bc", "u")
+            if unit in _UNIT_DIMENSIONS:
+                dim, factor = _UNIT_DIMENSIONS[unit]
+                try:
+                    from decimal import Decimal
+                    base = _canon_number(str(Decimal(canon) * Decimal(factor)))
+                except Exception:
+                    dim = base = None
+        out.append({"raw": raw, "canon": canon, "dim": dim, "base": base})
+    return out
+
+
+def _allowed_number_keys(text):
+    """All canonical numeric values (incl. words/Chinese/Roman) in evidence."""
+    allowed = set()
+    units = set()
+    for n in _number_mentions(text):
+        allowed.add(n["canon"])
+        if n["dim"]:
+            units.add((n["dim"], n["base"]))
+    for w in _EN_NUM_WORD_RX.finditer(text or ""):
+        allowed.add(str(_EN_NUM_WORDS[w.group(1).lower()]))
+    for w in _ZH_NUM_WORD_RX.finditer(text or ""):
+        v = _parse_cn_number(w.group(1))
+        if v is not None:
+            allowed.add(str(v))
+    for w in _ROMAN_RX.finditer(text or ""):
+        if w.group(1).upper() in _ROMAN_VALUE:
+            allowed.add(str(_ROMAN_VALUE[w.group(1).upper()]))
+    return allowed, units
+
+
+def _strip_dates(text):
+    """Remove recognised date mentions before numeric comparison (v2.9.7).
+
+    Dates are enforced separately by the date guard; leaving their component
+    numbers in the numeric check would flag e.g. `2027-05-14` against an
+    evidence date written as `14 May 2027`.
+    """
+    t = text or ""
+    for rx in (_MDY_NAME_RX, _DMY_NAME_RX, _ISO_DATE_RX, _US_DATE_RX, _ZH_DATE_RX):
+        t = rx.sub(" ", t)
+    return t
 
 
 def unsupported_numbers(answer, hits):
     """Numeric tokens in the answer that do not appear in any retrieved record.
 
-    Used as a blocking guard before an LLM answer is shown (v2.9.3): a model
-    can cite a valid chunk and still alter a lab value, dose or lesion size.
-    Comparisons are numeric (leading zeros and trailing decimal zeros are
-    normalised), and citation brackets / pseudonymous patient ids are ignored.
+    Used as a blocking guard before an LLM answer is shown (v2.9.3; hardened in
+    v2.9.7): a model can cite a valid chunk and still alter a lab value, dose,
+    date or lesion size.  Comparisons normalise sign, thousands commas, trailing
+    zeros, scientific notation, English/Chinese number words, contextual Roman
+    numerals (stage/grade III) and common unit conversions (cm/mm, g/mg/mcg,
+    ml/dL/L).  A dropped minus sign or a changed unit-magnitude value is
+    therefore flagged instead of passing numerically.
     """
     scrub = _BRACKET_TOK.sub(" ", answer or "")
     scrub = _PID_RX.sub(" ", scrub)
-    ctx = " ".join(deidentify(h.text) for h in hits).lower()
-    allowed = {_canon_number(n) for n in _NUM_RX.findall(ctx)}
-    nums = _NUM_RX.findall(scrub)
+    scrub = _strip_dates(scrub)
+    ctx = " ".join(deidentify(h.text) for h in hits)
+    allowed, allowed_units = _allowed_number_keys(ctx)
     out = []
-    for n in nums:
-        if _canon_number(n) not in allowed and n not in out:
-            out.append(n)
+    for n in _number_mentions(scrub):
+        ok = n["canon"] in allowed
+        if not ok and n["dim"] and (n["dim"], n["base"]) in allowed_units:
+            ok = True
+        if not ok and n["raw"] not in out:
+            out.append(n["raw"])
+    for w in _EN_NUM_WORD_RX.finditer(scrub):
+        v = _EN_NUM_WORDS[w.group(1).lower()]
+        if str(v) not in allowed:
+            raw = w.group(0)
+            if raw not in out:
+                out.append(raw)
+    for w in _ZH_NUM_WORD_RX.finditer(scrub):
+        v = _parse_cn_number(w.group(1))
+        if v is not None and str(v) not in allowed:
+            raw = w.group(1)
+            if raw not in out:
+                out.append(raw)
+    for w in _ROMAN_RX.finditer(scrub):
+        key = w.group(1).upper()
+        if key in _ROMAN_VALUE and str(_ROMAN_VALUE[key]) not in allowed:
+            raw = w.group(1)
+            if raw not in out:
+                out.append(raw)
     return sorted(out)
 
 
@@ -202,13 +372,23 @@ def is_model_refusal(answer):
     a = (answer or "").strip().lower()
     if not a:
         return True
-    has_cite = bool(_CITE_CHUNK_RX.search(a) or _CITE_DOC_RX.search(a))
+    cites = [m.start() for m in _CITE_CHUNK_RX.finditer(a)]
+    cites += [m.start() for m in _CITE_DOC_RX.finditer(a)]
+    has_cite = bool(cites)
     if has_cite:
         opening = a[:180]
         if any(rx.search(opening) for rx in _STRONG_REFUSAL_RL):
             return True
-        if len(a) < 280 and any(rx.search(opening) for rx in _WEAK_REFUSAL_WITH_CITE_RL):
-            return True
+        # A weak "does not contain" phrase only counts as a refusal when it
+        # comes BEFORE any citation (i.e. the model is declining to answer),
+        # not as a tail note such as "Note: the other documents do not contain
+        # the diagnosis." after a cited answer (v2.9.7; previously any short
+        # answer (<280 chars) with such a tail note was discarded).
+        first_cite = min(cites)
+        for rx in _WEAK_REFUSAL_WITH_CITE_RL:
+            m = rx.search(a)
+            if m and m.start() < 180 and m.start() < first_cite:
+                return True
         return False
     return any(rx.search(a) for rx in _MODEL_REFUSAL_RL)
 
@@ -245,10 +425,21 @@ def is_negative_finding(answer):
 
 _LATERALITY_RX = re.compile(r"\b(left|right|bilateral)\b|(左侧|右侧|双侧)", re.I)
 _LATERALITY_ZH = {"左侧": "left", "右侧": "right", "双侧": "bilateral"}
-_STAGE_RX = re.compile(r"\bstage\s*(IV|III|II|I|[1-4])\b", re.I)
+_STAGE_RX = re.compile(r"\bstage\s*(IV|III|II|I|0|5|[1-4])\b", re.I)
 _STAGE_NUM = {"i": 1, "ii": 2, "iii": 3, "iv": 4,
-              "1": 1, "2": 2, "3": 3, "4": 4}
-_ISO_DATE_RX = re.compile(r"\b(\d{4})-(\d{1,2})-(\d{1,2})\b")
+              "0": 0, "1": 1, "2": 2, "3": 3, "4": 4, "5": 5}
+_ISO_DATE_RX = re.compile(r"\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b")
+_US_DATE_RX = re.compile(r"\b(\d{1,2})/(\d{1,2})/(\d{4})\b")
+_MONTH_NAME_RX = (r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|"
+                  r"jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|"
+                  r"nov(?:ember)?|dec(?:ember)?)")
+_MONTH_NUM = {"jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
+              "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12}
+_MDY_NAME_RX = re.compile(
+    rf"\b({_MONTH_NAME_RX})\.?\s+(\d{{1,2}})(?:st|nd|rd|th)?,?\s+(\d{{4}})\b", re.I)
+_DMY_NAME_RX = re.compile(
+    rf"\b(\d{{1,2}})(?:st|nd|rd|th)?\s+({_MONTH_NAME_RX})\.?,?\s+(\d{{4}})\b", re.I)
+_ZH_DATE_RX = re.compile(r"(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]")
 
 _NEG_CTX_RX = re.compile(
     r"\b(?:no|not|without|denies|denied|never|negative\s+for|absence\s+of|"
@@ -321,11 +512,37 @@ def _norm_stages(text):
 
 
 def _iso_dates(text):
+    """Normalise dates to ISO YYYY-MM-DD (v2.9.7).
+
+    Accepts ISO (`2026-01-19`), year-first slash (`2026/01/19`), US slash
+    (`01/19/2026`), English month names (`January 19, 2026`, `19 Jan 2026`)
+    and Chinese (`2026年1月19日` / `号`).  Invalid calendar dates are dropped.
+    """
+    from datetime import date
+
     out = set()
-    for m in _ISO_DATE_RX.finditer(text or ""):
-        y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
-        if 1 <= mo <= 12 and 1 <= d <= 31:
-            out.add(f"{y:04d}-{mo:02d}-{d:02d}")
+
+    def _add(y, mo, d):
+        try:
+            out.add(date(int(y), int(mo), int(d)).isoformat())
+        except Exception:
+            pass
+
+    t = text or ""
+    for m in _ISO_DATE_RX.finditer(t):
+        _add(m.group(1), m.group(2), m.group(3))
+    for m in _US_DATE_RX.finditer(t):
+        _add(m.group(3), m.group(1), m.group(2))
+    for m in _MDY_NAME_RX.finditer(t):
+        key = m.group(1).lower()[:3]
+        if key in _MONTH_NUM:
+            _add(m.group(3), _MONTH_NUM[key], m.group(2))
+    for m in _DMY_NAME_RX.finditer(t):
+        key = m.group(2).lower()[:3]
+        if key in _MONTH_NUM:
+            _add(m.group(3), _MONTH_NUM[key], m.group(1))
+    for m in _ZH_DATE_RX.finditer(t):
+        _add(m.group(1), m.group(2), m.group(3))
     return out
 
 
@@ -587,6 +804,16 @@ def _claims_from_text(answer):
     return claims
 
 
+_CLAIM_QUALIFIER_TOKENS = {
+    "type", "mellitus", "form", "stage", "grade", "variant", "subtype",
+    "nos", "unspecified", "disease", "disorder", "syndrome", "chronic", "acute",
+}
+_CLAIM_AFFIRM_RX = re.compile(
+    r"\b(?:has|have|had|diagnosed|shows?|reveals?|indicates?|documents?|takes?|"
+    r"taking|started|present|positive|confirmed|consistent\s+with|on)\b|"
+    r"患有|确诊|服用|阳性|提示|有", re.I)
+
+
 def _claim_conflicts(answer, hits):
     claims = _claims_from_text(answer)
     if not claims:
@@ -598,21 +825,42 @@ def _claim_conflicts(answer, hits):
             sent = sent.strip()
             if not sent:
                 continue
-            toks = set(_clinical_tokens(sent))
-            if toks:
-                evidence_clauses.append({
-                    "tokens": toks,
-                    "neg": bool(_NEG_CTX_RX.search(sent)),
-                    "family": bool(_FAMILY_RX.search(sent)),
-                })
+            # v2.9.7: negation/family scope is evaluated per comma clause, not
+            # per sentence, so "Denies chest pain, has diabetes." keeps the
+            # second clause affirmative.  A bare continuation without its own
+            # verb ("Denies fever, cough") inherits the previous clause's flag.
+            inherited_neg = inherited_family = False
+            for part in re.split(r"[,，;；]+", sent):
+                part = part.strip()
+                if not part:
+                    continue
+                toks = set(_clinical_tokens(part))
+                if not toks:
+                    continue
+                neg = bool(_NEG_CTX_RX.search(part))
+                family = bool(_FAMILY_RX.search(part))
+                if not neg and inherited_neg and not _CLAIM_AFFIRM_RX.search(part):
+                    neg = True
+                if not family and inherited_family and not _CLAIM_AFFIRM_RX.search(part):
+                    family = True
+                inherited_neg, inherited_family = neg, family
+                evidence_clauses.append({"tokens": toks, "neg": neg,
+                                         "family": family})
     all_evidence_tokens = set()
     for c in evidence_clauses:
         all_evidence_tokens.update(c["tokens"])
     conflicts = []
     for claim in claims:
         need = set(claim["tokens"])
-        occ = [c for c in evidence_clauses if need <= c["tokens"]]
-        missing = sorted(need - all_evidence_tokens)
+        # Bare qualifier words (type / mellitus / stage / grade / disease ...)
+        # describe a named condition but cannot be asserted on their own; they
+        # are ignored when checking coverage so "Diabetes." is not rejected
+        # against a note that says "type 2 diabetes mellitus".
+        core = need - _CLAIM_QUALIFIER_TOKENS
+        if not core:
+            continue
+        occ = [c for c in evidence_clauses if core <= c["tokens"]]
+        missing = sorted(core - all_evidence_tokens)
         if claim["neg"]:
             # Saying a condition/medication is absent is only a conflict when
             # the cited records affirm it for the same patient context.
@@ -803,9 +1051,9 @@ _ABBREV_BEFORE_RX = re.compile(
 # Lightweight Chinese assertion cues (used only when the cited evidence itself
 # contains Chinese text, to avoid cross-lingual false positives).
 _ZH_ASSERT_RX = re.compile(
-    r"(?:患有?|诊断为?|确诊为?|检查提示|结果提示|提示|发现|表现为|合并|伴发|"
-    r"继发于|服用|口服|使用|接受|给予|改用|加用|治疗方案(?:为|含|包括)|"
-    r"用药(?:为|含|包括))")
+    r"(?:患有|(?<![没未])有|诊断为?|确诊为?|检查提示|结果提示|提示|发现|表现为|"
+    r"合并|伴发|继发于|服用|口服|使用|接受|给予|改用|加用|"
+    r"治疗方案(?:为|含|包括)|用药(?:为|含|包括))")
 _ZH_HEDGE_RX = re.compile(r"(?:可能|或许|疑似|考虑|不排除|待排|需排除|建议|如果|若|是否)")
 _ZH_FRAMING = (
     "患者", "目前", "既往", "长期", "每日", "每次", "一天", "口服", "静脉",
@@ -913,17 +1161,13 @@ def _adaptive_grounded(tok, ev_tokens, ev_stems):
             if len(e) < 6:
                 continue
             shorter, longer = sorted((len(tok), len(e)))
-            if (tok in e or e in tok) and shorter / longer >= 0.7 and shorter >= 7:
+            # v2.9.7: tightened so near-lookalike disease names (e.g.
+            # pneumoconiosis vs pneumonitis, rheumatoid vs rheumatic) do not
+            # ground each other; inflectional variants are handled by stems.
+            if (tok in e or e in tok) and shorter / longer >= 0.88 and shorter >= 7:
                 return True
             if abs(len(tok) - len(e)) <= 3 and SequenceMatcher(
-                    None, tok, e).ratio() >= 0.86:
-                return True
-            common = 0
-            for a, b in zip(tok, e):
-                if a != b:
-                    break
-                common += 1
-            if common >= 6 and min(len(tok), len(e)) >= 7:
+                    None, tok, e).ratio() >= 0.92:
                 return True
     return False
 
@@ -934,6 +1178,9 @@ _ADAPTIVE_CLAUSE_SPLIT_RX = re.compile(
     r"\s*(?:;\s*|,\s*(?:and|but|yet|however|although|though|whereas)\b\s*|"
     r"\s+(?:but|however|yet|although|though|whereas)\s+|"
     r",\s*(?:not|rather\s+than|instead\s+of)\b\s*|"
+    r",\s*(?=(?:has|have|had|takes?|taking|receives?|receiving|is|are|was|"
+    r"were|started|diagnosed|presented|presents|complains?|reports?|developed|"
+    r"experiencing|switched|transitioned|rotated|continues?|remains?|on)\b)|"
     r"\band\s+(?=(?:takes?|taking|receives?|receiving|is|are|was|were|has|"
     r"have|had|started|prescribed|treated|given|administered|diagnosed|"
     r"presented|presents|complains?|reports?|developed|experiencing|switched|"
@@ -965,15 +1212,66 @@ def _adaptive_sentences(answer):
 
 
 def _adaptive_initials(text):
-    """Acronyms implied by consecutive words of the evidence (e.g. SLE, EDS)."""
-    words = [w for w in re.findall(r"[a-z][a-z0-9]*", (text or "").lower())
-             if len(w) >= 2]
+    """Acronyms implied by consecutive words of the evidence (e.g. SLE, EDS).
+
+    v2.9.7: requires at least two capitalized (or all-caps) words in the
+    window, so ordinary lowercase prose no longer mints arbitrary 3-letter
+    acronyms that would accept almost any expansion.
+    """
+    words = re.findall(r"[A-Za-z][A-Za-z0-9]*", text or "")
     out = set()
     for i in range(len(words)):
-        for j in range(i + 2, min(len(words), i + 4) + 1):
-            acro = "".join(w[0] for w in words[i:j])
+        for j in range(i + 2, min(len(words), i + 3) + 1):
+            window = words[i:j]
+            if sum(1 for w in window if w[0].isupper()) < 2:
+                continue
+            acro = "".join(w[0].lower() for w in window)
             if len(acro) >= 3:
                 out.add(acro)
+    return out
+
+
+_RAW_SENTENCE_SPLIT_RX = re.compile(r"(?<=[.!?])\s+")
+
+
+def _raw_sentences(text):
+    """Split text into sentences WITHOUT stripping citation brackets.
+
+    Decimal points ('1.3') are not treated as sentence ends.
+    """
+    out, buf = [], []
+    s = text or ""
+    for i, ch in enumerate(s):
+        if ch == "\n":
+            if buf:
+                out.append("".join(buf).strip())
+                buf = []
+            continue
+        if ch in ".!?":
+            decimal = (ch == "." and 1 <= i < len(s) - 1
+                       and s[i - 1].isdigit() and s[i + 1].isdigit())
+            buf.append(ch)
+            if not decimal:
+                out.append("".join(buf).strip())
+                buf = []
+            continue
+        buf.append(ch)
+    if buf:
+        out.append("".join(buf).strip())
+    return [x for x in out if x]
+
+
+def _hits_cited_in(sentence, hits):
+    """Cited hits referenced inside one answer sentence (chunk or doc ids)."""
+    text = sentence or ""
+    ids = {m.group(0) for m in _CITE_CHUNK_RX.finditer(text)}
+    doc_ids = {m.group(0) for m in _CITE_DOC_RX.finditer(text)}
+    if not ids and not doc_ids:
+        return []
+    out = []
+    for h in hits or []:
+        if getattr(h, "chunk_id", None) in ids or getattr(h, "doc_id", None) in doc_ids:
+            out.append(h)
     return out
 
 
@@ -990,6 +1288,12 @@ def _adaptive_acronym_grounded(seq, ev_tokens):
 
 
 def _zh_grounded(span, evidence):
+    """Ground a Chinese clinical entity against Chinese cited evidence.
+
+    v2.9.7: tightened.  Short terms (<=5 distinct han characters, e.g.
+    `慢性肾炎` vs evidence `慢性胃炎`) must match near-exactly; the old 0.75
+    character / 0.67 bigram thresholds let one-character lookalikes through.
+    """
     span = re.sub(r"\s+", "", span or "")
     if len(span) < 2:
         return True
@@ -999,14 +1303,13 @@ def _zh_grounded(span, evidence):
     if len(chars) < 2:
         return True
     ev_chars = {c for c in evidence if "\u4e00" <= c <= "\u9fff"}
-    if sum(1 for c in set(chars) if c in ev_chars) / len(set(chars)) >= 0.75:
-        return True
+    ratio = sum(1 for c in set(chars) if c in ev_chars) / len(set(chars))
     bigrams = {span[i:i + 2] for i in range(len(span) - 1)
                if all("\u4e00" <= c <= "\u9fff" for c in span[i:i + 2])}
-    if bigrams:
-        if sum(1 for b in bigrams if b in evidence) / len(bigrams) >= 0.67:
-            return True
-    return False
+    b_ratio = (sum(1 for b in bigrams if b in evidence) / len(bigrams)) if bigrams else 0.0
+    if len(set(chars)) <= 5:
+        return ratio >= 0.85 and b_ratio >= 0.85
+    return ratio >= 0.85 and b_ratio >= 0.75
 
 
 def _zh_adaptive_missing(clause, evidence):
@@ -1103,8 +1406,10 @@ def _adaptive_claim_conflicts(answer, hits):
                          for h in hits or [])
     abbreviations = _mine_abbreviations(evidence)
     ev_tokens = set(_adaptive_tokens(evidence, abbreviations))
-    ev_tokens.update(_adaptive_initials(_adaptive_normalize(evidence)))
-    evidence_has_zh = len(re.findall(r"[\u4e00-\u9fff]", evidence)) >= 8
+    ev_tokens.update(_adaptive_initials(evidence))
+    # v2.9.7: any Chinese character in the cited evidence enables the Chinese
+    # entity check (previously >= 8 characters silently skipped short notes).
+    evidence_has_zh = bool(re.search(r"[\u4e00-\u9fff]", evidence))
     if not ev_tokens and not evidence_has_zh:
         return []
     ev_stems = {_adaptive_stem(t) for t in ev_tokens}
@@ -1152,8 +1457,29 @@ def clinical_conflicts(answer, hits):
     evidence = "\n".join(deidentify(getattr(h, "text", "") or "") for h in hits or [])
     conflicts = []
 
+    # v2.9.7: laterality is attributed per answer sentence to the chunks that
+    # sentence cites, not to the union of every cited chunk.  A sentence citing
+    # a left-side chunk cannot claim "right" just because another cited chunk
+    # mentions a right-sided finding.
     a_sides, e_sides = _norm_sides(scrub), _norm_sides(evidence)
-    if a_sides and not a_sides <= e_sides:
+    side_conflicts = []
+    for sent in _raw_sentences(answer):
+        s_sides = _norm_sides(_scrub_answer(sent))
+        if not s_sides:
+            continue
+        cited = _hits_cited_in(sent, hits)
+        if cited:
+            s_ev = set()
+            for h in cited:
+                s_ev |= _norm_sides(deidentify(getattr(h, "text", "") or ""))
+        else:
+            s_ev = e_sides
+        if not s_sides <= s_ev:
+            side_conflicts.append({"type": "laterality", "answer": sorted(s_sides),
+                                   "evidence": sorted(s_ev)})
+    if side_conflicts:
+        conflicts.extend(side_conflicts)
+    elif a_sides and not a_sides <= e_sides:
         conflicts.append({"type": "laterality", "answer": sorted(a_sides),
                           "evidence": sorted(e_sides)})
 

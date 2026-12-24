@@ -308,5 +308,15 @@ def verify_log(path, roles, registry, expected_head=None, min_records=None):
         if n < minimum:
             violations.append({"line": n, "kind": "audit_log_truncated",
                                "expected_min_records": minimum, "n": n})
+    # v2.9.7: make the anchored-vs-unanchored limitation explicit in the
+    # result instead of only in the docs.  Deleting records from the tail (or
+    # rewriting the whole chain) leaves a self-consistent chain; it can only
+    # be caught with an externally pinned head hash + minimum record count.
+    anchored = bool(expected_head) or min_records is not None
     return {"n": n, "violations": violations, "ok": len(violations) == 0,
-            "chain_records": hashed, "head_hash": head_hash}
+            "chain_records": hashed, "head_hash": head_hash,
+            "anchor": "anchored" if anchored else "unanchored",
+            "truncation_warning": None if anchored else (
+                "tail truncation or a full chain rewrite is undetectable without "
+                "an externally pinned head hash and minimum record count "
+                "(pass --expected-head <head_hash> --min-records <n>)")}

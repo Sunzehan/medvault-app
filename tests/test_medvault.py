@@ -680,7 +680,7 @@ def test_rest_knowledge_endpoint_bearer_and_role_header(tmp_path):
     client = TestClient(create_app(engine, MedVaultAgent(engine, facts=FACTS),
                                    knowledge_keys={"secret-a": "team_a"}))
     h = client.get("/health").json()
-    assert h["version"] == "2.9.6" and h["knowledge_library"]["endpoint"] == "/search"
+    assert h["version"] == "2.9.7" and h["knowledge_library"]["endpoint"] == "/search"
     assert {"dense", "hybrid", "bm25"} <= set(h["retrieval_modes"])
     payload = {"query": "What is the diagnosis for patient p0001?", "top_k": 2}
     assert client.post("/search", json=payload).status_code == 403
@@ -888,7 +888,7 @@ def test_rest_role_key_auth_session_and_ingest(tmp_path):
         role_keys={"secret-a": "team_a", "secret-b": "team_b"},
         operator_keys={"op-secret": "auditor"}))
     h = client.get("/health").json()
-    assert h["version"] == "2.9.6" and h["auth_required"] is True
+    assert h["version"] == "2.9.7" and h["auth_required"] is True
     assert h["role_auth"] is True
     assert h["operator_auth"] is True
     assert client.get("/auth/me", headers={"Authorization": "Bearer wrong"}).status_code == 403
@@ -1529,7 +1529,7 @@ def test_rest_audit_filters_console_details_and_privacy_status(tmp_path):
         "endpoint": "agent", "limit": 100}).json()["n_matched"] >= 1
 
     ps = client.get("/privacy/status").json()
-    assert ps["version"] == "2.9.6"
+    assert ps["version"] == "2.9.7"
     ac = ps["access_control"]
     assert ac["mode"] == "role_header"
     assert {r["role"] for r in ac["bound_roles"]} == {"team_a", "team_b"}
@@ -3146,7 +3146,7 @@ def test_patient_notes_inventory_and_request_body_limit(tmp_path):
                                     role_keys={"ka": "team_a"},
                                     max_body_bytes=800))
     lh = limited.get("/health").json()
-    assert lh["version"] == "2.9.6" and lh["limits"]["max_body_bytes"] == 800
+    assert lh["version"] == "2.9.7" and lh["limits"]["max_body_bytes"] == 800
     big = limited.post("/ask", headers=ha, json={
         "role": "team_a", "question": "x" * 1200})
     assert big.status_code == 413 and "too large" in big.json()["detail"]
@@ -3326,7 +3326,7 @@ def test_operator_only_auth_fails_closed_for_role_endpoints(tmp_path):
     ho = {"Authorization": "Bearer op"}
 
     h = client.get("/health").json()
-    assert h["version"] == "2.9.6"
+    assert h["version"] == "2.9.7"
     assert h["auth_required"] is True
     assert h["role_auth"] is False and h["operator_auth"] is True
 
@@ -3376,7 +3376,7 @@ def test_operator_only_auth_fails_closed_for_role_endpoints(tmp_path):
     ps = client.get("/privacy/status", headers=ho)
     assert ps.status_code == 200
     psj = ps.json()
-    assert psj["version"] == "2.9.6"
+    assert psj["version"] == "2.9.7"
     ac = psj["access_control"]
     assert ac["mode"] == "operator_keys" and ac["operator_keys"] == 1
     assert ac["scope"] == "operator"
@@ -4584,3 +4584,228 @@ def test_guard_adaptive_chinese_entities_only_with_chinese_evidence():
     en_hits = [Hit("doc_0001_0__0", "doc_0001_0", "p0001", CHUNK_1)]
     cross = guard.clinical_conflicts("患者患有戈谢病。", en_hits)
     assert not any(c["type"] == "adaptive_claim" for c in cross)
+
+
+# ---------------------------------------- v2.9.7 audit hardening regressions
+
+def test_guard_numeric_grounding_handles_sign_exponent_words_and_units():
+    hits = [Hit("doc_n__0", "doc_n", "p0001",
+                "Lab: hemoglobin A1c 6.7; potassium 4.1; lesion 18 mm; "
+                "value 0.0015.")]
+    assert guard.unsupported_numbers(
+        "A1c is 6.7 and the lesion measures 1.8 cm [doc_n__0].", hits) == []
+    assert guard.unsupported_numbers(
+        "Potassium is -4.1 [doc_n__0].", hits) == ["-4.1"]
+    assert guard.unsupported_numbers(
+        "The value is 1.5e-3 [doc_n__0].", hits) == []
+    assert guard.unsupported_numbers(
+        "The value is 1.5e-2 [doc_n__0].", hits) == ["1.5e-2"]
+    assert guard.unsupported_numbers(
+        "The lesion measures 2 cm [doc_n__0].", hits) == ["2"]
+    assert guard.unsupported_numbers(
+        "There are two lesions [doc_n__0].", hits) == ["two"]
+    assert guard.unsupported_numbers(
+        "The patient has stage III disease [doc_n__0].", hits) == ["III"]
+    zh_hits = [Hit("doc_z__0", "doc_z", "p0001", "出院小结：共3个病灶，剂量 50 毫克。")]
+    assert guard.unsupported_numbers("共三个病灶。", zh_hits) == []
+    assert guard.unsupported_numbers("共五个病灶。", zh_hits) == ["五"]
+
+
+def test_guard_date_and_stage_parsing_variants():
+    hits = [Hit("doc_d__0", "doc_d", "p0001",
+                "Visit on January 19, 2026. Imaging 2026/02/03. "
+                "Follow-up 2026年3月4日. Staging: stage 0 melanoma.")]
+    for sentence in ("Visit date 2026-01-19 [doc_d__0].",
+                     "Visit date Jan 19 2026 [doc_d__0].",
+                     "Imaging on 2026-02-03 [doc_d__0].",
+                     "Follow-up on 2026-03-04 [doc_d__0]."):
+        res = guard.clinical_conflicts(sentence, hits)
+        assert not any(c["type"] == "date" for c in res), sentence
+    wrong = guard.clinical_conflicts("Visit date 19 February 2026 [doc_d__0].", hits)
+    assert any(c["type"] == "date" for c in wrong)
+    wrong_zh = guard.clinical_conflicts("随访日期 2026年3月5日 [doc_d__0].", hits)
+    assert any(c["type"] == "date" for c in wrong_zh)
+    bad_stage = guard.clinical_conflicts("The patient has stage IV melanoma [doc_d__0].", hits)
+    assert any(c["type"] == "stage" for c in bad_stage)
+
+
+def test_guard_laterality_is_attributed_per_cited_chunk():
+    h_left = Hit("doc_l__0", "doc_l", "p0001",
+                 "Discharge summary. Lesion 1.8 cm, left.")
+    h_right = Hit("doc_r__0", "doc_r", "p0001",
+                  "Discharge summary. Lesion 2.2 cm, right.")
+    bad = guard.clinical_conflicts(
+        "The lesion is on the right side [doc_l__0].", [h_left, h_right])
+    assert any(c["type"] == "laterality" for c in bad)
+    ok = guard.clinical_conflicts(
+        "The lesion is on the right side [doc_r__0].", [h_left, h_right])
+    assert not any(c["type"] == "laterality" for c in ok)
+
+
+def test_guard_chinese_entity_threshold_and_short_evidence():
+    hits = [Hit("doc_zh2__0", "doc_zh2", "p0001", "出院小结：诊断：慢性胃炎。")]
+    bad = guard.clinical_conflicts("患者诊断为慢性肾炎。", hits)
+    assert any(c["type"] == "adaptive_claim" for c in bad)
+    short = [Hit("doc_zh3__0", "doc_zh3", "p0001", "诊断：胃炎。")]
+    res = guard.clinical_conflicts("患者诊断为肾炎。", short)
+    assert any(c["type"] == "adaptive_claim" for c in res)
+
+
+def test_guard_claim_negation_scoped_per_comma_clause():
+    hits = [Hit("doc_c__0", "doc_c", "p0001", "Denies chest pain, has diabetes.")]
+    res = guard.clinical_conflicts("The patient has diabetes [doc_c__0].", hits)
+    assert not any(c["type"] == "negation" for c in res)
+    hits2 = [Hit("doc_c2__0", "doc_c2", "p0001", "Denies fever, cough. Has asthma.")]
+    res2 = guard.clinical_conflicts("The patient has a cough [doc_c2__0].", hits2)
+    assert any(c["type"] == "negation" for c in res2)
+
+
+def test_guard_claim_qualifiers_do_not_trigger_missing():
+    hits = [Hit("doc_q__0", "doc_q", "p0001", "Diagnosis: type 2 diabetes mellitus.")]
+    res = guard.clinical_conflicts("The patient has diabetes [doc_q__0].", hits)
+    assert not any(c["type"] == "claim" for c in res)
+
+
+def test_is_model_refusal_tail_note_after_cited_answer_is_not_refusal():
+    ans = ("The patient was diagnosed with multiple sclerosis [doc_0001_0__0]. "
+           "Note: the other documents do not contain the diagnosis.")
+    assert not guard.is_model_refusal(ans)
+    assert guard.is_model_refusal(
+        "The documents do not contain the diagnosis [doc_0001_0__0].")
+
+
+def test_guard_adaptive_rejects_lookalike_disease_names():
+    hits = [Hit("doc_f__0", "doc_f", "p0001", "Discharge summary. Pneumonitis.")]
+    res = guard.clinical_conflicts("The patient has pneumoconiosis [doc_f__0].", hits)
+    assert any(c["type"] in ("adaptive_claim", "claim") for c in res)
+    hits2 = [Hit("doc_f2__0", "doc_f2", "p0001", "Discharge summary. Rheumatic fever.")]
+    res2 = guard.clinical_conflicts("The patient has rheumatoid arthritis [doc_f2__0].", hits2)
+    assert any(c["type"] in ("adaptive_claim", "claim") for c in res2)
+
+
+def test_guard_adaptive_initials_not_mined_from_lowercase_prose():
+    hits = [Hit("doc_i__0", "doc_i", "p0001",
+                "Discharge summary. patient has severe chest pain and shortness of breath.")]
+    res = guard.clinical_conflicts("The patient has HSC syndrome [doc_i__0].", hits)
+    assert any(c["type"] == "adaptive_claim" for c in res)
+
+
+def test_extract_rejects_non_drug_on_phrases_and_reads_chinese_history_label():
+    vals = extract_values(
+        "On examination, the patient was stable. She went on holiday. "
+        "Started on metformin 500 mg daily.")
+    assert vals["drug"] == ["metformin"]
+    cn = extract_values("既往史：高血压病。否认糖尿病史。家族史：冠心病。")
+    assert "高血压病" in cn["diagnosis"]
+    assert "糖尿病" not in cn["diagnosis"] and "冠心病" not in cn["diagnosis"]
+
+
+def test_pipeline_fallback_is_rechecked_for_conflicts_and_numbers(tmp_path):
+    engine, index, llm, registry, roles, audit_path = make_engine(tmp_path)
+    hits = [Hit("doc_0001_0__0", "doc_0001_0", "p0001", CHUNK_1)]
+    scope = {"p0001", "p0003"}
+    assert engine._fallback_problems(
+        "- Diagnosis: multiple sclerosis [doc_0001_0__0]", hits, scope) == {}
+    right = engine._fallback_problems(
+        "The lesion is on the right side [doc_0001_0__0].", hits, scope)
+    assert right.get("clinical_conflicts")
+    assert engine._fallback_problems(
+        "The dose is 999 mg [doc_0001_0__0].", hits, scope)["unsupported_numbers"] == ["999"]
+    # End-to-end: a conflicting model answer still falls back to clean text
+    # whose guard block reports no residual conflicts on the fallback itself.
+    engine2, index2, llm2, registry2, roles2, audit2 = make_engine(
+        tmp_path / "e2", reply="The lesion is on the right side [doc_0001_0__0].")
+    rec = engine2.ask("team_a", "What is the lesion side for patient p0001?")
+    assert rec.get("assertion_fallback") is True
+    assert rec["guard"]["unsupported_numbers"] == []
+    assert rec["guard"]["clinical_conflicts"]
+    assert "right" not in rec["answer"].lower()
+
+
+def test_agent_structured_tool_answer_is_grounded_or_withheld(tmp_path, monkeypatch):
+    engine, index, llm, registry, roles, audit_path = make_engine(tmp_path)
+    agent = MedVaultAgent(engine, use_llm_planner=False, use_llm_semantic=False)
+    h = Hit("doc_0001_0__0", "doc_0001_0", "p0001", CHUNK_1, dense=0.9, rrf=0.03)
+    monkeypatch.setattr(
+        agent, "_tool_summary",
+        lambda role, scope, pid: (
+            "Summary: the patient takes metformin [doc_0001_0__0].",
+            ["doc_0001_0__0"], [h], {"pool_chunks": 1}))
+    rec = agent.run("team_a", "Summarize patient p0001")
+    assert rec.get("tool_fallback") is True
+    assert "metformin" not in rec["answer"].lower()
+    assert any(c["type"] == "drug" for c in rec["guard"]["clinical_conflicts"])
+
+
+def test_knowledge_search_filters_chunks_with_out_of_scope_identifiers(tmp_path):
+    leaky = Hit("doc_x_0__0", "doc_x_0", "p0001",
+                "Discharge summary. The patient is Bob B. Gamma and has multiple sclerosis.",
+                dense=0.9, rrf=0.03)
+    clean = Hit("doc_0001_0__0", "doc_0001_0", "p0001", CHUNK_1, dense=0.8, rrf=0.02)
+    engine = MedVaultEngine(FakeIndex([leaky, clean]), FakeLLM("unused"),
+                            {"team_a": {"p0001"}}, RegistryIndex(REGISTRY_ROWS),
+                            audit_path=str(tmp_path / "audit.jsonl"))
+    res = knowledge_search(engine, {"query": "multiple sclerosis", "top_k": 5},
+                           header_role="team_a")
+    assert res["count"] == 1
+    assert all("Bob B. Gamma" not in r["text"] for r in res["results"])
+    assert res["info"]["filtered_out_of_scope_chunks"] == 1
+
+
+def test_privacy_status_role_scope_hides_global_index_stats(tmp_path):
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+    from medvault.server import create_app
+    engine, index, llm, registry, roles, audit_path = make_engine(tmp_path)
+    client = TestClient(create_app(
+        engine, MedVaultAgent(engine),
+        role_keys={"ka": "team_a"}, operator_keys={"op": "auditor"}))
+    ha = {"Authorization": "Bearer ka"}
+    ho = {"Authorization": "Bearer op"}
+    pa = client.get("/privacy/status", headers=ha).json()
+    assert pa["index_stats_scope"] == "role"
+    assert pa["roles"] is None and pa["index_pii_scan"] is None
+    assert pa["pii_redaction_counts"] is None
+    own = sum(len(index.by_patient.get(p, [])) for p in roles["team_a"])
+    assert pa["n_chunks"] == own and own < len(index.ids)
+    op = client.get("/privacy/status", headers=ho).json()
+    assert op["n_chunks"] == len(index.ids) and op["roles"] == len(roles)
+
+
+def test_verify_log_reports_unanchored_truncation_warning(tmp_path):
+    engine, index, llm, registry, roles, audit_path = make_engine(tmp_path)
+    engine.ask("team_a", "What is the diagnosis for patient p0001?")
+    res = verify_log(str(audit_path), roles, registry)
+    assert res["ok"] and res["anchor"] == "unanchored"
+    assert "truncation" in res["truncation_warning"]
+    anchored = verify_log(str(audit_path), roles, registry,
+                          expected_head=res["head_hash"], min_records=res["n"])
+    assert anchored["ok"] and anchored["anchor"] == "anchored"
+    assert anchored["truncation_warning"] is None
+
+
+def test_audit_records_carry_endpoint_and_action(tmp_path):
+    pytest.importorskip("fastapi")
+    pytest.importorskip("httpx")
+    from fastapi.testclient import TestClient
+    from medvault.server import create_app
+    engine, index, llm, registry, roles, audit_path = make_engine(tmp_path)
+    client = TestClient(create_app(
+        engine, MedVaultAgent(engine), role_keys={"ka": "team_a"}))
+    ha = {"Authorization": "Bearer ka"}
+    r1 = client.post("/ask", headers=ha, json={
+        "role": "team_a",
+        "question": "What is the diagnosis for patient p0001?"})
+    assert r1.status_code == 200
+    r2 = client.post("/agent", headers=ha, json={
+        "role": "team_a", "question": "Summarize patient p0001"})
+    assert r2.status_code == 200
+    knowledge_search(engine, {"query": "multiple sclerosis", "top_k": 2},
+                     header_role="team_a")
+    recs = read_records(str(audit_path))
+    pairs = {(r.get("endpoint"), r.get("action")) for r in recs}
+    assert ("/ask", "ask") in pairs
+    assert any(ep == "/agent" and act for ep, act in pairs)
+    assert ("/search", "knowledge_search") in pairs
+    assert all(r.get("endpoint") and r.get("action") for r in recs)

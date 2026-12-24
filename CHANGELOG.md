@@ -4,7 +4,63 @@ This file preserves the detailed release-by-release notes and verification log f
 
 ---
 
-# v2.9.6 (current)
+# v2.9.7 (current)
+
+Audit-hardening release fixing all 6 High and the actionable Medium findings from the
+independent v2.9.6 audit (`audit-2026-12-24`), plus documentation corrections and a
+repackaged submission whose bundled docs match the source tree.
+
+- **High H1 — Chinese entity grounding / evidence gate.** Short Chinese entity strings
+  (≤5 distinct Han characters) now require character overlap ≥ 0.85 **and** bigram overlap
+  ≥ 0.85 (longer strings 0.85 / 0.75), so `慢性胃炎` → `慢性肾炎` is withheld. Any Han
+  character in the cited evidence enables the Chinese entity check (previously ≥8 required).
+- **High H2 — numeric grounding.** Preserves minus / full-width minus (`-6.7` ≠ `6.7`),
+  strips thousands separators, parses scientific notation, English and Chinese number
+  words, contextual Roman numerals (`stage III`, `grade IV`), and converts across
+  length/mass/volume units (cm/mm, g/mg/mcg, mL/dL/L, incl. 毫米/厘米/毫克/微升). Date
+  tokens are stripped before numeric comparison so ISO dates do not clash with
+  `14 May 2027`-style evidence.
+- **High H3 — dates and stages.** Date-conflict parsing now covers ISO, `YYYY/MM/DD`,
+  `MM/DD/YYYY`, English month-name dates in both orders, and Chinese `YYYY年M月D日/号`;
+  stage parsing includes stage 0 and stage 5.
+- **High H4 — laterality per cited chunk.** Each answer sentence citing a chunk is
+  checked against that chunk's side; the union rule remains only as a fallback.
+- **High H5 — extraction false positives / Chinese history.** `_DRUG_STOP` expanded
+  (`examination`, `holiday`, `admission`, …), non-drug noun suffixes rejected, and
+  `既往史/既往病史：X` diagnoses extracted with `病史/史` suffix and Chinese punctuation
+  trimmed.
+- **High H6 — fallback and structured re-checks.** All three fallback paths and
+  structured-recovery answers re-run the identifier screen, numeric and clinical-conflict
+  checks (`_guarded_fallback`); a failing fallback degrades to per-chunk verbatim extract,
+  then `refused=true, refusal_reason="fallback_blocked"`. Structured tool answers
+  (summary/medications/timeline/compare) are checked for ungrounded numbers and clinical
+  conflicts and fall back to a cited extract (`tool_fallback=true`); `/search` chunks pass
+  the output identifier screen, with sanctioned chunks dropped and counted
+  (`filtered_out_of_scope_chunks`).
+- **Medium — guard precision.** Clause-scoped negation (`Denies chest pain, has diabetes`),
+  continuation-word inheritance, qualifier tokens exempt from `missing`, citation-aware
+  refusal detection (a "not contain" note after the first citation no longer marks a
+  correct answer as refusal), tighter adaptive matching (containment 0.88, similarity 0.92,
+  no prefix rule), abbreviations mined only from capitalised 2–3-word windows, Chinese
+  frame-strip residue fixed, comma + positive-verb clause split.
+- **Medium — privacy/audit.** Role-view `/privacy/status` reports effective-scope
+  `n_chunks` only and nulls global `index_pii_scan`, `pii_redaction_counts` and `roles`
+  (operator keys keep global values). `/ask`, `/agent`, `/search` audit records carry
+  `endpoint` and `action`. `verify-audit` now returns `anchor: unanchored` and a
+  `truncation_warning` when no `--expected-head`/`--min-records` anchor is supplied.
+- **Medium — docs.** Stale "72 passed" references updated (176 passed; legacy video script
+  labelled as at-record time), E1 chunking table marked as historical background without
+  in-bundle artifacts, Chroma archive corrected to 8 entries, hard-coded home path removed,
+  and the v2.9.6 zip's stale-doc problem fixed by rebuilding the package from `submission/`.
+- **Tests and validation:** 16 new regressions (**176 passed**, A100 in place);
+  `scripts/smoke_v296.py` stays **185/185**, `SMOKE_V296_PASS`; `verify-index` 1800 chunks /
+  0 hits; `run_knowledge_search.sh` `KNOWLEDGE_SEARCH_PASS`; clean-copy verification of the
+  packaged `MedVault_submission_v2.9.7.zip` (A100, 2026-12-24) — see README verification
+  snapshot; port 8768 restarted to v2.9.7 and live-probed.
+
+---
+
+# v2.9.6
 
 - **Clause-level, evidence-adaptive assertion checking.** The adaptive layer now splits
   sentences into clauses so negation/hedging in one clause no longer masks an assertion in

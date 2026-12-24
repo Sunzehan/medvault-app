@@ -1,6 +1,6 @@
 # Demo video — final script and production record
 
-**Status:** legacy recording produced at v1.7; **not yet re-recorded for v1.8–v2.9.6 UI, auth,
+**Status:** legacy recording produced at v1.7; **not yet re-recorded for v1.8–v2.9.7 UI, auth,
 audit and product additions**
 (six top-level workspaces and seven guided demo scenarios incl. Cohort studio, Consult bridge and
 the Care timeline demo,
@@ -12,8 +12,10 @@ ledger, de-identified FHIR R4 export, FHIR R4 Bundle import preview/commit with 
 rejection and target-patient identity binding, live-note inventory with per-document retraction
 and monotonic document ids, 1 MiB request-body cap, auth-mode Sign out / switch key, operator-only
 fail-closed clinical endpoints and role-scoped privacy-status metadata isolation). File:
-`MedVault_Demo.mp4` (submission root). See `README.md` Release v2.9.6 for the current feature set;
+`MedVault_Demo.mp4` (submission root). See `README.md` Release v2.9.7 for the current feature set;
 the recording refresh remains a pending deliverable and will be recorded last.
+Test counts quoted below (72) are the numbers stated **at recording time (v1.7)** and are kept as a
+record of the legacy narration; the current deterministic suite is **176 passed** (v2.9.7).
 
 | Property | Value |
 |---|---|
@@ -42,7 +44,7 @@ topology is stated explicitly in the video; it is not a single-laptop offline cl
 | 1:03–1:44 | Architecture | Ingest/index and query/guard flow diagram | Sanitise headers and registry PII → fail-closed full-index scan → embed → ChromaDB; role scope becomes a `where` pre-filter so out-of-scope chunks are never candidates; local LLM answer is checked and audited. |
 | 1:44–2:21 | ChromaDB schema and latency | Collection `medvault_v2`; query snippet with `where: patient_id ∈ scope`; p50 bars 11.1 / 13.7 / 19.8 ms | 1800 chunks, bge-small-en-v1.5, 384-d, cosine HNSW M=32 / ef=128; metadata and chunk id; pre-filter latency stays nearly flat for 1, 50 and 300 patients (≈11 / 14 / 20 ms). |
 | 2:21–3:27 | Retrieval benchmarks | Deployed-path table (dense vs hybrid vs rerank); HNSW sweep card | Dense default: Hit@1 0.670, R@1 0.350, nDCG@5 0.778 vs hybrid Hit@1 0.500, R@1 0.250. Cross-encoder: R@2 0.618→0.732, nDCG@5 0.778→0.788, ≈45% latency cost, Hit@1 slightly lower — opt-in. Large-pool/long-note study: structure-aware chunking + hybrid nDCG@10 0.295 (dense 0.255). HNSW ANN Recall@10 0.863; M=64 reaches 0.885 — no large tuning win claimed. |
-| 3:27–4:00 | Verification | Six evidence cards | 72 deterministic unit tests; verify-index 1800 texts / 0 residual PII hits; 19/19 generalization checks; 13/13 scale checks at 50/300 patients; 0 audit violations over the 26-record chain sample; 300 golden rows and 1500 files / 1800 chunks in the Yankee collection archive. |
+| 3:27–4:00 | Verification | Six evidence cards | 72 deterministic unit tests (recorded at v1.7; 176 passed at v2.9.7); verify-index 1800 texts / 0 residual PII hits; 19/19 generalization checks; 13/13 scale checks at 50/300 patients; 0 audit violations over the 26-record chain sample; 300 golden rows and 1500 files / 1800 chunks in the Yankee collection archive. |
 
 ### Part 2 — Working workflow in Yankee AI desktop (4:00–9:14)
 
@@ -55,7 +57,7 @@ topology is stated explicitly in the video; it is not a single-laptop offline cl
 | 6:15–7:02 | Real desktop Q&A capture | Actual desktop screenshot of question, answer, citation chips and Sources card | Question about diagnosis and treatment plan for `p0022`; local Qwen2.5 3B answers stage II breast carcinoma with left involvement and empagliflozin, citing [1]–[3]; Sources card shows five chunks; A100 audit log records `team_a`, `scope_size=50`, de-identified p0022 chunks. |
 | 7:02–7:43 | Role-scope refusal capture | Actual desktop screenshot: Team A asks for `p0050`, answer has no Sources card or citation chips | Two Knowledge Library entries backed by two role-scoped keys; Team A active; `p0050` belongs to Team B; MedVault refuses before retrieval; audit `ede3a4bae5a4`: `role=team_a`, `retrieved=[]`, `refused=true`, `reason=out_of_scope_reference[p0050]`; deterministic API-boundary enforcement, not model caution. |
 | 7:43–8:21 | Role-scope allow capture | Actual desktop screenshot: same chat switched to Team B, Diagnosis/Treatment with chips [1]/[2] and Sources `5 chunks` | Team B active; same question and prompt; MedVault returns 5 authorized `p0050` chunks; audit `1dd0bf6b7b21`: `role=team_b`, `retrieved=5 chunks`, `refused=false`, hash-linked to the refusal; same model, only role scope changed. |
-| 8:21–9:00 | Honest scope | Verified vs limits panels | Verified: import, remap, real answer, role-scope refusal vs allow, audit record, 72 tests, `/search` contract. Limits: synthetic-only; no third-party system measurement or generic-vulnerability claim; cross-turn composition not solved; extraction is rule/regex with quote-verified fallback, not clinical NLP; static bearer keys; tamper-evident but unanchored audit chain; split topology. |
+| 8:21–9:00 | Honest scope | Verified vs limits panels | Verified: import, remap, real answer, role-scope refusal vs allow, audit record, 72 tests (recorded at v1.7; 176 at v2.9.7), `/search` contract. Limits: synthetic-only; no third-party system measurement or generic-vulnerability claim; cross-turn composition not solved; extraction is rule/regex with quote-verified fallback, not clinical NLP; static bearer keys; tamper-evident but unanchored audit chain; split topology. |
 | 9:00–9:14 | Close | Reproducibility checklist | Code + prebuilt index, synthetic corpus, collection archives and golden sets, writeup and demo video are in the bundle. |
 
 ## Actual narration text
@@ -70,7 +72,7 @@ topology is stated explicitly in the video; it is not a single-laptop offline cl
 >
 > We report two retrieval studies, not just one win. On the deployed short-pool path, dense retrieval is the default: Hit at 1 is 0.670, recall at 1 is 0.350, and n D C G at 5 is 0.778, better than hybrid B M 25 fusion, which drops Hit at 1 to 0.500. Cross-encoder reranking raises recall at 2 from 0.618 to 0.732 and n D C G at 5 slightly to 0.788, but adds about 45 percent latency and lowers Hit at 1 a little, so it stays opt-in. On a separate large-pool, long-note study, structure-aware chunking plus hybrid gives the best n D C G at 10 of 0.295, so hybrid remains available. H N S W recall at 10 is 0.863 against exact cosine at 1800 chunks; we publish the sweep rather than claiming a large tuning win.
 >
-> The bundle is reproducible. The deterministic unit suite passes 72 tests. Verify-index scans 1800 stored texts and finds zero residual identifiers. Saved evaluations report 19 of 19 generalization checks and 13 of 13 scale checks at 50 and 300 patients. The saved benchmark, selftest, audit sample, collection archives and a 300-row golden set are all included.
+> The bundle is reproducible. The deterministic unit suite passes 72 tests (note: transcript of the legacy v1.7 recording; the current v2.9.7 suite is 176 passed). Verify-index scans 1800 stored texts and finds zero residual identifiers. Saved evaluations report 19 of 19 generalization checks and 13 of 13 scale checks at 50 and 300 patients. The saved benchmark, selftest, audit sample, collection archives and a 300-row golden set are all included.
 >
 > Part two shows the working integration in Yankee AI desktop app build 1.0.2. To be precise about the topology: the Yankee U I runs on a Windows laptop, and two S S H loopback tunnels connect it to an A100 host running the MedVault FastAPI server and Ollama with qwen 2.5 3 B. This is a controlled on-premises-style split with no external cloud service; it is not a claim that the whole stack runs on one laptop with networking off.
 >

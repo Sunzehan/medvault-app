@@ -51,7 +51,7 @@ def check(name, cond, extra=""):
     ok &= bool(cond)
 
 h = json.loads((root / "knowledge_search_health.json").read_text())
-check("health exposes /search", h.get("version") == "2.9.6"
+check("health exposes /search", h.get("version") == "2.9.7"
       and (h.get("knowledge_library") or {}).get("endpoint") == "/search")
 
 raw_in = (root / "knowledge_search_in_scope.json").read_text()

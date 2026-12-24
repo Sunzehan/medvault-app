@@ -2,7 +2,7 @@
 
 **Team:** Light of sun · **Track:** Healthcare & Life Sciences  
 **Competition:** Privacy-First Agentic AI — ISODS World Championship 2026  
-**Release:** v2.9.6 · **Public repository:** https://github.com/Sunzehan/medvault-app  
+**Release:** v2.9.7 · **Public repository:** https://github.com/Sunzehan/medvault-app  
 **Canonical source:** this `submission/` directory
 
 MedVault lets a care team ask questions over clinical notes and inspect the evidence, while the notes and the model stay inside the institution. Every query is scoped to the caller's patients inside the vector-store query itself, identifiers are removed before indexing, chart reads and exports leave an auditable trail, and a hash-chained audit log can be verified offline.
@@ -16,7 +16,7 @@ It is a working local product, not a slide deck: a FastAPI service, a self-conta
 ```bash
 python3 -m venv .venv && . .venv/bin/activate  # Windows: py -3 -m venv .venv; .venv\Scripts\Activate.ps1
 python -m pip install --upgrade pip && python -m pip install -r requirements.txt
-python -m pytest tests -q                        # 160 passed, no GPU or model needed
+python -m pytest tests -q                        # 176 passed, no GPU or model needed
 ```
 
 Verified with Python 3.13.15 on Linux (A100). The shell wrappers in `scripts/` are bash; on Windows run them from Git Bash or WSL, or use the direct `python -m ...` commands. For an isolated install, `scripts/setup.sh` creates `.venv` and installs `requirements.txt`.
@@ -34,7 +34,7 @@ Verified with Python 3.13.15 on Linux (A100). The shell wrappers in `scripts/` a
 
 ```bash
 # 1) deterministic tests — no GPU, no model download (≈5 s)
-python -m pytest tests -q                         # 160 passed
+python -m pytest tests -q                         # 176 passed
 
 # 2) prove the shipped index has no residual synthetic identifiers
 python -m medvault verify-index --data data_v2 --index index
@@ -59,6 +59,21 @@ Suggested live sequence for a reviewer:
 6. **Privacy & audit** — verify the hash chain; as `demo-op`, open the patient access ledger and confirm `chart_view` / `notes_view` records appear alongside questions, ingests and exports.
 
 The local UI defaults to a key-less demo mode **only when no key maps are configured** and binds to `127.0.0.1`. Once any of `MEDVAULT_ROLE_KEYS`, `MEDVAULT_OPERATOR_KEYS` or `MEDVAULT_KNOWLEDGE_KEYS` is set, role endpoints fail closed without a valid role key; operator keys unlock audit/privacy views but never clinical endpoints, and knowledge keys authorize only `POST /search`.
+
+## v2.9.7 changes
+
+v2.9.7 is an audit-hardening release: it fixes all six High findings and the actionable Medium findings from the independent v2.9.6 audit (no Critical findings), with a 16-test regression block, and re-packages the submission so the zip's own docs match the source tree.
+
+- **Chinese entity grounding and evidence gate tightened.** A one-character Chinese disease swap (`慢性胃炎` → `慢性肾炎`) no longer passes: short Chinese entity strings (≤5 distinct characters) must reach character overlap ≥ 0.85 and bigram overlap ≥ 0.85, longer strings 0.85 / 0.75. Any Chinese character in the cited evidence now enables the Chinese entity check (previously ≥8 Chinese characters were required, so short Chinese notes skipped it).
+- **Numeric grounding parses real clinical numbers.** Leading minus and full-width minus signs are preserved (`-6.7` ≠ `6.7`), thousands commas and scientific notation are normalised, English and Chinese number words are parsed, Roman numerals are read in context (`stage III` / `grade IV`), and common unit conversions are accepted across cm/mm, g/mg/mcg and mL/dL/L (including Chinese units 毫米/厘米/毫克/微升). Date tokens are stripped before numeric comparison, so an ISO date in an answer is not flagged against the same date written `14 May 2027` in the record.
+- **Dates and stages cover non-ISO forms and stage 0/5.** The date conflict check now recognises ISO, `YYYY/MM/DD`, `MM/DD/YYYY`, English month-name dates (both `14 May 2027` and `May 14, 2027`) and Chinese `YYYY年M月D日/号`; stage parsing includes stage 0 and stage 5.
+- **Laterality checked per cited chunk, not by union.** Each answer sentence that cites a chunk is checked against that chunk's side; a right-sided claim citing a left-sided chunk is withheld even if another cited chunk mentions right. The union rule remains only as a fallback.
+- **Extraction false positives removed; Chinese past-history diagnoses read.** Common non-drug words (`examination`, `holiday`, `admission`, `discharge`, …) and ordinary noun suffixes are rejected as drug names; `既往史：高血压病` / `既往病史：X` now extract as diagnoses with trailing `病史/史` and Chinese punctuation cleaned.
+- **Fallbacks and structured recovery re-checked.** All three fallback paths (missing/unknown citation, ungrounded number, clinical conflict) and structured-recovery answers re-run the identifier screen, numeric check and clinical-conflict check; a failing fallback degrades to a per-chunk verbatim extract and then to `refused=true, refusal_reason="fallback_blocked"`. Structured tool answers (summary / medications / timeline / compare) are re-checked for ungrounded numbers and clinical conflicts instead of only logging them, falling back to a cited extract (`tool_fallback=true`); `/search` chunks pass the output identifier screen and out-of-scope/leaking chunks are dropped and counted.
+- **Guard false positives/negatives reduced.** Negation is scoped per comma-separated clause (`Denies chest pain, has diabetes` keeps the positive diabetes claim); bare continuation words inherit the negation/family-history marker; qualifier tokens (`type`, `mellitus`) are not counted as missing evidence; a correct cited answer is no longer classified as a refusal just because a phrase like "not contain" appears within its first 180 characters; adaptive fuzzy matching is tighter (containment 0.88, sequence similarity 0.92, prefix rule removed) and mined abbreviations only come from 2–3-word windows whose words are capitalised; Chinese frame stripping no longer leaves a stray leading character.
+- **Privacy status and audit hardening.** Role-view `/privacy/status` now reports only the caller's effective-scope chunk count and hides global PII-scan and role aggregates (`index_pii_scan`, `pii_redaction_counts`, `roles` are `null` for role keys; operator keys keep global values). `/ask`, `/agent` and `/search` audit records now carry `endpoint` and `action` (e.g. `/ask`/`ask`, `/agent`/`tool` or `clinical_qa`, `/search`/`knowledge_search`). `verify-audit` reports an `anchor: unanchored` status with a `truncation_warning` when no `--expected-head`/`--min-records` anchor is supplied, stating that tail truncation or a full chain rewrite cannot be detected without one.
+- **Docs corrected.** The stale "72 passed" references in `docs/yankee-integration.md` and `docs/video-script.md` now state the current count (176 passed, labelled as at-record time for the legacy video), the E1 chunking/retrieval table is explicitly marked as historical background not reproducible from this bundle, the Chroma archive is described as 8 entries, and the hard-coded home path in `docs/yankee-integration.md` is replaced by a relative path.
+- **Tests and smoke:** 16 new regressions (**176 passed**); real-index smoke stays **185/185**, `SMOKE_V296_PASS`.
 
 ## v2.9.6 changes
 
@@ -127,16 +142,16 @@ The local UI defaults to a key-less demo mode **only when no key maps are config
 
 | Check | Result |
 |---|---|
-| `pytest tests -q` (A100, v2.9.6) | **160 passed** (no GPU or model; adds 6 regressions for mined abbreviations, initials inference, spelling/hyphen variants, flexible drug frames, clause-scoped negation and Chinese entity grounding) |
-| Real-index smoke `scripts/smoke_v296.py` | **185 / 185**, `SMOKE_V296_PASS` |
-| Index privacy scan | 1,800 chunks, **0 hits**, `ok=true` |
-| Audit chain (v2.9.5 clean-copy live smoke; v2.9.6 clean copy after packaging) | hash chain valid, **0 violations** |
-| Role/operator/knowledge auth | Operator-only and knowledge-only deployments return 403 for role endpoints; knowledge keys authorize only `/search`; role keys stay inside own scope |
-| Clean-copy verification (fresh unzip of `MedVault_submission_v2.9.6.zip`, A100, 2026-12-24) | **81 files, 0 `__pycache__`**; `run_tests.sh` → **160 passed**; `verify-index` → `ok=true, total_hits=0` (1800 chunks); shipped `experiments/medvault_audit_sample.jsonl` → `n=26, 0 violations`; `run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; `run_tests.sh --live` → `LIVE_SMOKE_PASS` (real role/operator auth + local Qwen2.5-3B); real-index smoke → **185/185**, `SMOKE_V296_PASS` |
-| A100 service (v2.9.6) | Port 8768 restarted v2.9.5 → v2.9.6 (PID 2976918); live Qwen2.5-3B probe on p0022: grounded diagnosis/side/medication with citations and no conflicts, HbA1c restored from structured chart field to `1.3`, Chinese diagnosis question grounded, broad “Summarize p0022” withheld by numeric grounding |
-| v2.9.6 additions | Clause-level negation/hedge scope; evidence-mined abbreviations and initials; fuzzy spelling/hyphen/root matching; passive/subject/regimen/problem-list assertion frames; Chinese evidence-gated entity check |
-| v2.9.5 additions | Evidence-adaptive sentence-level clinical assertion grounding outside curated vocabulary; abbreviation/stem/trigram matching; adaptive conflict `adaptive_claim`; grounded paraphrase acceptance and negative/hedged/question skip |
-| v2.9.4 additions | Clinical-assertion conflict guard (laterality/stage/date/drug/allergy/diagnosis-negation) over cited chunks; structured recovery for false “not documented”; cited-only numeric grounding; evidence prompt budget; explicit side-label extraction; assertion/structured-recovery UI badges |
+| `pytest tests -q` (A100, v2.9.7) | **176 passed** (no GPU or model; adds 16 audit-hardening regressions for numeric forms/units, non-ISO dates and stage 0/5, per-cited-chunk laterality, Chinese entity grounding, clause negation, qualifier tokens, citation-aware refusal, adaptive matching/abbreviations, extraction false positives, fallback/structured re-checks, `/search` identifier screening, role-view privacy stats, unanchored audit warning and audit endpoint/action) |
+| Real-index smoke `scripts/smoke_v296.py` (v2.9.7) | **185 / 185**, `SMOKE_V296_PASS` |
+| Index privacy scan (v2.9.7) | 1,800 chunks, **0 hits**, `ok=true` |
+| Audit chain (v2.9.7 clean copy) | hash chain valid, **0 violations**; `verify-audit` reports `anchor: unanchored` with truncation warning unless `--expected-head`/`--min-records` is supplied |
+| Role/operator/knowledge auth (v2.9.7 live + clean copy) | Operator-only and knowledge-only deployments return 403 for role endpoints; knowledge keys authorize only `/search`; role keys stay inside own scope |
+| Clean-copy verification (fresh unzip of `MedVault_submission_v2.9.7.zip`, A100, 2026-12-24) | **81 files, 0 `__pycache__`**; `run_tests.sh` → **176 passed**; `verify-index` → `ok=true, total_hits=0` (1800 chunks); shipped `experiments/medvault_audit_sample.jsonl` → `n=26, 0 violations`; `run_knowledge_search.sh` → `KNOWLEDGE_SEARCH_PASS`; real-index smoke → **185/185**, `SMOKE_V296_PASS` |
+| A100 service (v2.9.7) | Port 8768 restarted v2.9.6 → v2.9.7 (PID 3083045, local Qwen2.5-3B via Ollama); live probe on p0022: diagnosis/treatment/left-region answer grounded with 2 citations and no guard conflicts; "latest HbA1c" restored from structured chart field to `1.3` (`structured_recovery: true`); Chinese diagnosis question grounded with citation; broad "Summarize p0022" withheld by numeric grounding (`unsupported: ["II"]`) and replaced by grounded extracts; `/ask` audit records carry `endpoint=/ask`, `action=ask`; role `/privacy/status` `index_stats_scope=role`, scope-local `n_chunks=311`, global PII scan/redaction/roles `null`, operator view unchanged (`global`, `n_chunks=1800`); `/search` in-scope 200 (2 results), out-of-scope `[]`, no key 403 |
+| v2.9.7 additions | Hardened numeric/date/stage/laterality/Chinese-entity guards; extraction false-positive fixes; re-checked fallback / structured-recovery / tool / `/search` answers; role-scoped `/privacy/status`; audit `endpoint`/`action` and unanchored-chain warning |
+| `pytest tests -q` (A100, v2.9.6, historical) | **160 passed** (adds 6 regressions for mined abbreviations, initials inference, spelling/hyphen variants, flexible drug frames, clause-scoped negation and Chinese entity grounding) |
+| v2.9.6 archive record (historical) | Real-index smoke **185/185**; clean copy of `MedVault_submission_v2.9.6.zip` (81 files): 160 passed, 0 violations, `KNOWLEDGE_SEARCH_PASS`, `LIVE_SMOKE_PASS`; note: the v2.9.6 zip carried four pre-packaging doc snapshots, fixed in v2.9.7 by rebuilding the zip from `submission/` |
 
 Saved evidence and older release verification history remain in `experiments/`, [docs/security-evaluation.md](docs/security-evaluation.md) and [CHANGELOG.md](CHANGELOG.md).
 
@@ -154,7 +169,7 @@ Saved evidence and older release verification history remain in `experiments/`, 
 | `docs/` | Architecture, security evaluation, vector-DB study, Yankee integration notes, video script |
 | `writeup/` | Competition writeup (`kaggle-writeup.md`) |
 | `CHANGELOG.md` | Historical release notes and detailed verification log |
-| `MedVault_Demo.mp4` | **Legacy v1.7 recording**; still present in the submission archive/zip until the final v2.9.6 walkthrough replaces it; excluded from the clean public repository |
+| `MedVault_Demo.mp4` | **Legacy v1.7 recording**; still present in the submission archive/zip until the final v2.9.7 walkthrough replaces it; excluded from the clean public repository |
 
 ## Run and test
 
